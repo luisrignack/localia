@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -218,4 +219,16 @@ test('los lotes de sugerencias rotan y mezclan categorías', () => {
     a.map((card) => card.id),
     b.map((card) => card.id)
   );
+});
+
+test('la interfaz usa la paleta corporativa y arranca en tema claro', async () => {
+  const css = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
+  for (const token of ['#083480', '#000c42', '#00ccff', '#ffffff', '#000000', '#f4f5f7']) {
+    assert.match(css, new RegExp(token, 'i'), `falta ${token} en la paleta`);
+  }
+  assert.match(css, /--c-accent:\s*var\(--brand-blue\)/);
+  assert.match(css, /--c-cyan:\s*var\(--brand-cyan\)/);
+
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /data-theme="light"/);
 });

@@ -42,22 +42,13 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
   };
 
   const inputClass =
-    'h-9.5 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint transition focus:border-line-strong focus:outline-none';
+    'h-9.5 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none';
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden px-4 py-10">
-      <div
-        className="pointer-events-none absolute inset-0 opacity-[0.55]"
-        style={{
-          background:
-            'radial-gradient(70% 55% at 50% 0%, color-mix(in srgb, var(--c-accent) 16%, transparent) 0%, transparent 70%)',
-        }}
-        aria-hidden="true"
-      />
-
-      <div className="relative w-full max-w-[380px]">
+    <div className="flex min-h-dvh items-center justify-center bg-surface-2 px-4 py-10">
+      <div className="w-full max-w-[380px]">
         <div className="mb-7 flex flex-col items-center gap-3 text-center">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent text-[15px] font-bold text-on-accent shadow-[var(--shadow-soft)]">
+          <span className="grid h-11 w-11 place-items-center rounded-full bg-accent text-[15px] font-bold text-on-accent shadow-[var(--shadow-soft)]">
             IA
           </span>
           <div>

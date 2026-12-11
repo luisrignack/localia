@@ -574,9 +574,9 @@ export default function ChatPage({
                       type="button"
                       onClick={() => choosePrompt(card.prompt)}
                       title={card.prompt}
-                      className="group rounded-md border border-line bg-surface px-3.5 py-3 text-left transition hover:border-line-strong hover:bg-surface-2"
+                      className="group rounded-md border border-line bg-surface px-3.5 py-3 text-left transition hover:border-cyan hover:bg-surface-2"
                     >
-                      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.09em] text-accent/80">
+                      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.09em] text-accent">
                         {card.category}
                       </span>
                       <span className="block text-[12.5px] font-medium leading-snug text-ink-soft transition group-hover:text-ink">

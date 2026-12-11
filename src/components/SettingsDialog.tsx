@@ -79,7 +79,7 @@ export default function SettingsDialog({ open, conversation, models, onClose, on
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             placeholder="Título de la conversación"
-            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-line-strong focus:outline-none"
+            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
             maxLength={200}
           />
         </Field>
@@ -90,7 +90,7 @@ export default function SettingsDialog({ open, conversation, models, onClose, on
             onChange={(event) => setSystemPrompt(event.target.value.slice(0, 8000))}
             rows={5}
             placeholder="Ej.: Responde en español, con ejemplos de código cuando sea útil."
-            className="w-full resize-y rounded-sm border border-line bg-surface px-3 py-2 text-[13.5px] leading-relaxed focus:border-line-strong focus:outline-none"
+            className="w-full resize-y rounded-sm border border-line bg-surface px-3 py-2 text-[13.5px] leading-relaxed focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
           />
         </Field>
 

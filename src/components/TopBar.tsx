@@ -103,7 +103,7 @@ export default function TopBar({
       )}
 
       <span
-        className={cn('hidden h-2 w-2 shrink-0 rounded-full sm:block', online ? 'bg-ok' : 'bg-danger')}
+        className={cn('hidden h-2 w-2 shrink-0 rounded-full sm:block', online ? 'bg-cyan' : 'bg-danger')}
         title={online ? 'Ollama conectado' : 'Ollama sin conexión'}
       />
 

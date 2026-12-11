@@ -149,7 +149,7 @@ export default function UsersDialog({ open, currentUser, onClose }: Props) {
                         value={resetPassword}
                         onChange={(event) => setResetPassword(event.target.value)}
                         placeholder="Nueva contraseña (mín. 8)"
-                        className="h-8 flex-1 rounded-sm border border-line bg-surface px-2.5 text-[12.5px] focus:border-line-strong focus:outline-none"
+                        className="h-8 flex-1 rounded-sm border border-line bg-surface px-2.5 text-[12.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
                       />
                       <Button
                         size="sm"
@@ -178,7 +178,7 @@ export default function UsersDialog({ open, currentUser, onClose }: Props) {
                 onChange={(event) => setForm({ ...form, username: event.target.value })}
                 placeholder="ana"
                 autoComplete="off"
-                className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-line-strong focus:outline-none"
+                className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
               />
             </Field>
             <Field label="Nombre visible" hint="opcional">
@@ -187,7 +187,7 @@ export default function UsersDialog({ open, currentUser, onClose }: Props) {
                 onChange={(event) => setForm({ ...form, displayName: event.target.value })}
                 placeholder="Ana Pérez"
                 autoComplete="off"
-                className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-line-strong focus:outline-none"
+                className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
               />
             </Field>
             <Field label="Contraseña" hint="mínimo 8">
@@ -196,7 +196,7 @@ export default function UsersDialog({ open, currentUser, onClose }: Props) {
                 value={form.password}
                 onChange={(event) => setForm({ ...form, password: event.target.value })}
                 autoComplete="new-password"
-                className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-line-strong focus:outline-none"
+                className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
               />
             </Field>
             <Field label="Rol">

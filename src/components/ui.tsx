@@ -42,7 +42,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
     <input
       className={cn(
         'h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint',
-        'transition focus:border-line-strong focus:outline-none',
+        'transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none',
         className
       )}
       {...props}
@@ -55,7 +55,7 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
     <select
       className={cn(
         'control h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-[13.5px] text-ink',
-        'transition focus:border-line-strong focus:outline-none',
+        'transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none',
         className
       )}
       {...props}

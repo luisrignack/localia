@@ -71,7 +71,7 @@ export default function AccountDialog({ open, onClose }: { open: boolean; onClos
             value={currentPassword}
             onChange={(event) => setCurrentPassword(event.target.value)}
             autoComplete="current-password"
-            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-line-strong focus:outline-none"
+            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
           />
         </Field>
         <Field label="Nueva contraseña" hint="mínimo 8 caracteres">
@@ -80,7 +80,7 @@ export default function AccountDialog({ open, onClose }: { open: boolean; onClos
             value={newPassword}
             onChange={(event) => setNewPassword(event.target.value)}
             autoComplete="new-password"
-            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-line-strong focus:outline-none"
+            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
           />
         </Field>
         <Field label="Repetir nueva contraseña">
@@ -89,7 +89,7 @@ export default function AccountDialog({ open, onClose }: { open: boolean; onClos
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}
             autoComplete="new-password"
-            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-line-strong focus:outline-none"
+            className="h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
           />
         </Field>
         {error && <p className="text-[12.5px] text-danger">{error}</p>}

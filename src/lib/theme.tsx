@@ -15,11 +15,14 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 export function initialTheme(): Theme {
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored === 'light' || stored === 'dark') return stored;
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  return 'light';
 }
 
 export function applyTheme(theme: Theme): void {
   document.documentElement.dataset.theme = theme;
+  document
+    .querySelector('meta[name="theme-color"]')
+    ?.setAttribute('content', theme === 'dark' ? '#000c42' : '#083480');
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

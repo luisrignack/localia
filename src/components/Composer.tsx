@@ -40,7 +40,7 @@ function ModeButton({
         'inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] font-medium transition',
         active
           ? 'border-accent/40 bg-accent-soft text-accent'
-          : 'border-transparent text-muted hover:border-line hover:bg-surface-2 hover:text-ink',
+          : 'border-transparent text-muted hover:border-cyan/50 hover:bg-accent-soft hover:text-accent',
         disabled && 'cursor-not-allowed opacity-40'
       )}
       title={active ? `Desactivar ${label}` : `Generar un archivo de ${label}`}
@@ -104,7 +104,7 @@ export default function Composer({
       <div
         className={cn(
           'rounded-[18px] border border-line bg-surface p-2 shadow-[var(--shadow-soft)]',
-          'transition focus-within:border-line-strong',
+          'transition focus-within:border-cyan focus-within:ring-2 focus-within:ring-cyan/20',
           disabled && 'opacity-60'
         )}
       >

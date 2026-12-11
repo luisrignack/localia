@@ -147,7 +147,7 @@ function ConversationRow({
                 setRenaming(false);
               }
             }}
-            className="h-8 w-full rounded-sm border border-accent/50 bg-surface px-2 text-[13px] focus:outline-none"
+            className="h-8 w-full rounded-sm border border-accent/50 bg-surface px-2 text-[13px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
             aria-label="Nuevo título"
           />
         </div>
@@ -157,7 +157,9 @@ function ConversationRow({
           onClick={onSelect}
           className={cn(
             'group flex w-full items-center gap-2 rounded-sm px-2.5 py-2 pr-8 text-left text-[13px] transition',
-            active ? 'bg-surface-3 text-ink' : 'text-ink-soft hover:bg-surface-2 hover:text-ink'
+            active
+              ? 'bg-surface text-ink shadow-[inset_2px_0_0_var(--c-cyan)]'
+              : 'text-ink-soft hover:bg-surface-2 hover:text-ink hover:shadow-[inset_2px_0_0_var(--c-cyan)]'
           )}
           title={conversationLabel(conversation)}
         >
@@ -315,7 +317,7 @@ export default function Sidebar({
           <button
             type="button"
             onClick={onNew}
-            className="flex h-9 w-full items-center gap-2 rounded-sm border border-line bg-surface px-3 text-[13px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-3"
+            className="flex h-9 w-full items-center gap-2 rounded-sm border border-line bg-surface px-3 text-[13px] font-medium text-accent transition hover:border-cyan hover:bg-surface-3"
           >
             <Plus size={15} className="text-accent" />
             Nuevo chat
@@ -329,7 +331,7 @@ export default function Sidebar({
               value={search}
               onChange={(event) => onSearch(event.target.value)}
               placeholder="Buscar conversaciones"
-              className="h-8 w-full rounded-sm border border-transparent bg-surface-3/60 pl-8 pr-2 text-[12.5px] text-ink placeholder:text-faint focus:border-line focus:bg-surface focus:outline-none"
+              className="h-8 w-full rounded-sm border border-transparent bg-surface-3/60 pl-8 pr-2 text-[12.5px] text-ink placeholder:text-faint focus:border-cyan focus:bg-surface focus:ring-2 focus:ring-cyan/20 focus:outline-none"
               aria-label="Buscar conversaciones"
             />
           </div>
@@ -415,7 +417,7 @@ export default function Sidebar({
             onClick={() => setUserMenu((value) => !value)}
             className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition hover:bg-surface-3"
           >
-            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold text-ink-soft">
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold text-on-accent">
               {initials}
             </span>
             <span className="min-w-0 flex-1">
