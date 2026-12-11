@@ -1,0 +1,28 @@
+services:
+  localia:
+    build: .
+    image: localia:latest
+    container_name: localia
+    restart: unless-stopped
+    ports:
+      # Solo accesible desde esta máquina; publica la app mediante Nginx/Caddy.
+      # Para servirla directamente en la LAN usa "3000:3000".
+      - "127.0.0.1:3000:3000"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /data
+      # Ollama debe escuchar en 0.0.0.0 para ser accesible desde el contenedor.
+      OLLAMA_URL: http://host.docker.internal:11434
+      MODEL_PATTERN: ^gemma4
+      COOKIE_SECURE: "0"
+      TRUST_PROXY: "1"
+      SESSION_DAYS: "30"
+      APP_NAME: Localia
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - localia-data:/data
+
+volumes:
+  localia-data:

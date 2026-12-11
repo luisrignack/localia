@@ -1,0 +1,142 @@
+import { config } from './config.ts';
+
+export interface OllamaModel {
+  name: string;
+  size: number;
+  modifiedAt: string;
+  params: string;
+  quant: string;
+  context: number | null;
+  family: string;
+  capabilities: string[];
+  loaded: boolean;
+  expiresAt: string | null;
+  vramBytes: number | null;
+}
+
+interface TagsResponse {
+  models?: Array<{
+    name: string;
+    modified_at: string;
+    size: number;
+    details?: {
+      parameter_size?: string;
+      quantization_level?: string;
+      context_length?: number;
+      family?: string;
+    };
+    capabilities?: string[];
+  }>;
+}
+
+interface PsResponse {
+  models?: Array<{ name: string; expires_at: string; size_vram?: number }>;
+}
+
+const timeout = () => AbortSignal.timeout(config.ollamaTimeoutMs);
+
+async function getJson<T>(path: string): Promise<T> {
+  const res = await fetch(`${config.ollamaUrl}${path}`, {
+    signal: timeout(),
+    headers: { accept: 'application/json' },
+  });
+  if (!res.ok) throw new Error(`Ollama ${path} respondió ${res.status}`);
+  return (await res.json()) as T;
+}
+
+export async function ollamaVersion(): Promise<string | null> {
+  try {
+    const data = await getJson<{ version?: string }>('/api/version');
+    return data.version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listModels(): Promise<OllamaModel[]> {
+  const [tags, ps] = await Promise.all([
+    getJson<TagsResponse>('/api/tags'),
+    getJson<PsResponse>('/api/ps').catch(() => ({ models: [] }) as PsResponse),
+  ]);
+
+  const running = new Map((ps.models ?? []).map((m) => [m.name, m]));
+
+  return (tags.models ?? [])
+    .filter((m) => config.modelRegex.test(m.name))
+    .map((m) => {
+      const live = running.get(m.name);
+      return {
+        name: m.name,
+        size: m.size,
+        modifiedAt: m.modified_at,
+        params: m.details?.parameter_size ?? '',
+        quant: m.details?.quantization_level ?? '',
+        context: m.details?.context_length ?? null,
+        family: m.details?.family ?? '',
+        capabilities: m.capabilities ?? [],
+        loaded: Boolean(live),
+        expiresAt: live?.expires_at ?? null,
+        vramBytes: live?.size_vram ?? null,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function isAllowedModel(name: string): boolean {
+  return typeof name === 'string' && name.length > 0 && name.length <= 200 && config.modelRegex.test(name);
+}
+
+export interface ChatChunk {
+  model?: string;
+  created_at?: string;
+  message?: { role?: string; content?: string; thinking?: string };
+  done?: boolean;
+  done_reason?: string;
+  total_duration?: number;
+  load_duration?: number;
+  prompt_eval_count?: number;
+  prompt_eval_duration?: number;
+  eval_count?: number;
+  eval_duration?: number;
+  error?: string;
+}
+
+/**
+ * Envía un chat a Ollama y devuelve un iterador de trozos NDJSON.
+ * El `signal` permite cancelar la generación cuando el cliente se desconecta.
+ */
+export async function* chatStream(payload: unknown, signal: AbortSignal): AsyncGenerator<ChatChunk> {
+  const res = await fetch(`${config.ollamaUrl}/api/chat`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },
+    body: JSON.stringify(payload),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`Ollama respondió ${res.status}${detail ? `: ${detail.slice(0, 300)}` : ''}`);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl).trim();
+        buffer = buffer.slice(nl + 1);
+        if (line) yield JSON.parse(line) as ChatChunk;
+      }
+    }
+    if (buffer.trim()) yield JSON.parse(buffer) as ChatChunk;
+  } finally {
+    reader.releaseLock();
+  }
+}

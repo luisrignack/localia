@@ -1,0 +1,377 @@
+import { useRef, useState, type ReactNode } from 'react';
+import {
+  KeyRound,
+  LogOut,
+  Moon,
+  MoreHorizontal,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Search,
+  Sun,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import type { Conversation, User } from '../lib/types.ts';
+import { conversationLabel, groupByDate } from '../lib/format.ts';
+import { cn, useOnClickOutside } from '../lib/utils.ts';
+import { useTheme } from '../lib/theme.tsx';
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  conversations: Conversation[];
+  activeId?: string;
+  search: string;
+  onSearch: (value: string) => void;
+  onSelect: (id: string) => void;
+  onNew: () => void;
+  onRename: (conversation: Conversation, title: string) => void;
+  onTogglePin: (conversation: Conversation) => void;
+  onDelete: (conversation: Conversation) => void;
+  user: User;
+  onOpenUsers: () => void;
+  onOpenAccount: () => void;
+  onLogout: () => void;
+}
+
+function Dropdown({
+  children,
+  onClose,
+  align = 'right',
+  placement = 'below',
+}: {
+  children: ReactNode;
+  onClose: () => void;
+  align?: 'left' | 'right';
+  placement?: 'below' | 'above';
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useOnClickOutside(ref, onClose);
+
+  return (
+    <div
+      ref={ref}
+      className={cn(
+        'anim-in absolute z-30 w-44 overflow-hidden rounded-md border border-line bg-surface py-1 shadow-[var(--shadow-soft)]',
+        align === 'right' ? 'right-0' : 'left-0',
+        placement === 'above' ? 'bottom-full mb-1' : 'mt-1'
+      )}
+      role="menu"
+    >
+      {children}
+    </div>
+  );
+}
+
+function MenuItem({
+  icon,
+  children,
+  onClick,
+  danger,
+}: {
+  icon: ReactNode;
+  children: ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className={cn(
+        'flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] transition',
+        danger ? 'text-danger hover:bg-danger/10' : 'text-ink-soft hover:bg-surface-2 hover:text-ink'
+      )}
+    >
+      <span className="text-muted">{icon}</span>
+      {children}
+    </button>
+  );
+}
+
+function ConversationRow({
+  conversation,
+  active,
+  onSelect,
+  onRename,
+  onTogglePin,
+  onDelete,
+}: {
+  conversation: Conversation;
+  active: boolean;
+  onSelect: () => void;
+  onRename: (title: string) => void;
+  onTogglePin: () => void;
+  onDelete: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(conversation.title);
+
+  const commitRename = () => {
+    setRenaming(false);
+    const title = draft.trim();
+    if (title && title !== conversation.title) onRename(title);
+    else setDraft(conversation.title);
+  };
+
+  return (
+    <div className="relative">
+      {renaming ? (
+        <div className="px-1 py-0.5">
+          <input
+            autoFocus
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') commitRename();
+              if (event.key === 'Escape') {
+                setDraft(conversation.title);
+                setRenaming(false);
+              }
+            }}
+            className="h-8 w-full rounded-sm border border-accent/50 bg-surface px-2 text-[13px] focus:outline-none"
+            aria-label="Nuevo título"
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onSelect}
+          className={cn(
+            'group flex w-full items-center gap-2 rounded-sm px-2.5 py-2 pr-8 text-left text-[13px] transition',
+            active ? 'bg-surface-3 text-ink' : 'text-ink-soft hover:bg-surface-2 hover:text-ink'
+          )}
+          title={conversationLabel(conversation)}
+        >
+          {conversation.pinned && <Pin size={12} className="shrink-0 text-accent" />}
+          <span className="truncate">{conversationLabel(conversation)}</span>
+        </button>
+      )}
+
+      {!renaming && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            setMenuOpen((value) => !value);
+          }}
+          className={cn(
+            'absolute right-1 top-1/2 -translate-y-1/2 rounded-sm p-1 text-faint transition hover:bg-surface-3 hover:text-ink',
+            menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+          )}
+          aria-label="Opciones de la conversación"
+        >
+          <MoreHorizontal size={15} />
+        </button>
+      )}
+
+      {menuOpen && (
+        <Dropdown onClose={() => setMenuOpen(false)} align="right">
+          <MenuItem
+            icon={<Pencil size={14} />}
+            onClick={() => {
+              setMenuOpen(false);
+              setDraft(conversation.title);
+              setRenaming(true);
+            }}
+          >
+            Renombrar
+          </MenuItem>
+          <MenuItem
+            icon={conversation.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+            onClick={() => {
+              setMenuOpen(false);
+              onTogglePin();
+            }}
+          >
+            {conversation.pinned ? 'Quitar de fijadas' : 'Fijar arriba'}
+          </MenuItem>
+          <MenuItem
+            icon={<Trash2 size={14} />}
+            danger
+            onClick={() => {
+              setMenuOpen(false);
+              onDelete();
+            }}
+          >
+            Eliminar
+          </MenuItem>
+        </Dropdown>
+      )}
+    </div>
+  );
+}
+
+export default function Sidebar({
+  open,
+  onClose,
+  conversations,
+  activeId,
+  search,
+  onSearch,
+  onSelect,
+  onNew,
+  onRename,
+  onTogglePin,
+  onDelete,
+  user,
+  onOpenUsers,
+  onOpenAccount,
+  onLogout,
+}: Props) {
+  const { theme, toggle } = useTheme();
+  const [userMenu, setUserMenu] = useState(false);
+  const groups = groupByDate(conversations);
+  const initials = (user.displayName || user.username).slice(0, 2).toUpperCase();
+
+  return (
+    <>
+      {open && <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={onClose} aria-hidden="true" />}
+
+      <aside
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 flex w-[282px] shrink-0 flex-col border-r border-line bg-surface-2',
+          'transform transition-transform duration-200 md:static md:z-auto md:translate-x-0',
+          open ? 'translate-x-0' : '-translate-x-full'
+        )}
+        aria-label="Historial de conversaciones"
+      >
+        <div className="flex items-center gap-2 px-3 pb-1 pt-3.5">
+          <span className="grid h-7 w-7 place-items-center rounded-[7px] bg-accent text-[13px] font-bold text-on-accent">
+            L
+          </span>
+          <span className="text-[14px] font-semibold tracking-[-0.01em]">Localia</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ml-auto rounded-sm p-1.5 text-muted hover:bg-surface-3 hover:text-ink md:hidden"
+            aria-label="Cerrar menú"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="px-2.5 pb-2 pt-2">
+          <button
+            type="button"
+            onClick={onNew}
+            className="flex h-9 w-full items-center gap-2 rounded-sm border border-line bg-surface px-3 text-[13px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-3"
+          >
+            <Plus size={15} className="text-accent" />
+            Nuevo chat
+          </button>
+        </div>
+
+        <div className="px-2.5 pb-2">
+          <div className="relative">
+            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+            <input
+              value={search}
+              onChange={(event) => onSearch(event.target.value)}
+              placeholder="Buscar conversaciones"
+              className="h-8 w-full rounded-sm border border-transparent bg-surface-3/60 pl-8 pr-2 text-[12.5px] text-ink placeholder:text-faint focus:border-line focus:bg-surface focus:outline-none"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-2.5 pb-2">
+          {groups.length === 0 && (
+            <p className="px-2 py-6 text-center text-[12.5px] text-faint">
+              {search ? 'Sin resultados' : 'Todavía no hay conversaciones'}
+            </p>
+          )}
+
+          {groups.map((group) => (
+            <section key={group.label} className="mb-3">
+              <h3 className="px-2 pb-1 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">
+                {group.label}
+              </h3>
+              <div className="space-y-0.5">
+                {group.items.map((conversation) => (
+                  <ConversationRow
+                    key={conversation.id}
+                    conversation={conversation}
+                    active={conversation.id === activeId}
+                    onSelect={() => onSelect(conversation.id)}
+                    onRename={(title) => onRename(conversation, title)}
+                    onTogglePin={() => onTogglePin(conversation)}
+                    onDelete={() => onDelete(conversation)}
+                  />
+                ))}
+              </div>
+            </section>
+          ))}
+        </nav>
+
+        <div className="relative border-t border-line p-2">
+          {userMenu && (
+            <Dropdown onClose={() => setUserMenu(false)} align="left" placement="above">
+              <MenuItem
+                icon={theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                onClick={() => {
+                  toggle();
+                  setUserMenu(false);
+                }}
+              >
+                {theme === 'dark' ? 'Tema claro' : 'Tema oscuro'}
+              </MenuItem>
+              {user.role === 'admin' && (
+                <MenuItem
+                  icon={<Users size={14} />}
+                  onClick={() => {
+                    setUserMenu(false);
+                    onOpenUsers();
+                  }}
+                >
+                  Usuarios
+                </MenuItem>
+              )}
+              <MenuItem
+                icon={<KeyRound size={14} />}
+                onClick={() => {
+                  setUserMenu(false);
+                  onOpenAccount();
+                }}
+              >
+                Cambiar contraseña
+              </MenuItem>
+              <MenuItem
+                icon={<LogOut size={14} />}
+                onClick={() => {
+                  setUserMenu(false);
+                  onLogout();
+                }}
+              >
+                Cerrar sesión
+              </MenuItem>
+            </Dropdown>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setUserMenu((value) => !value)}
+            className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left transition hover:bg-surface-3"
+          >
+            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-surface-3 text-[11px] font-semibold text-ink-soft">
+              {initials}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[12.5px] font-medium text-ink">{user.displayName}</span>
+              <span className="block truncate text-[11px] text-faint">
+                @{user.username} · {user.role === 'admin' ? 'Administrador' : 'Usuario'}
+              </span>
+            </span>
+            <MoreHorizontal size={15} className="text-faint" />
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}

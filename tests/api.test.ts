@@ -1,0 +1,227 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const dataDir = mkdtempSync(join(tmpdir(), 'localia-api-'));
+process.env.DATA_DIR = dataDir;
+process.env.OLLAMA_URL = 'http://127.0.0.1:9';
+process.env.LOG_LEVEL = 'silent';
+process.env.NODE_ENV = 'test';
+
+const { buildApp } = await import('../server/app.ts');
+const { db } = await import('../server/db.ts');
+const store = await import('../server/store.ts');
+
+const app = await buildApp();
+
+after(async () => {
+  await app.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+});
+
+function readCookie(header: string | string[] | undefined, name: string): string | null {
+  const list = Array.isArray(header) ? header : header ? [header] : [];
+  for (const item of list) {
+    const match = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(item);
+    if (match) return decodeURIComponent(match[1]);
+  }
+  return null;
+}
+
+function json(res: { body: string }): Record<string, any> {
+  return JSON.parse(res.body) as Record<string, any>;
+}
+
+test('flujo completo de autenticación, permisos e historial', async () => {
+  /* ---------------------------- alta inicial --------------------------- */
+
+  const status = await app.inject({ method: 'GET', url: '/api/status' });
+  assert.equal(status.statusCode, 200);
+  assert.equal(json(status).setupRequired, true);
+  assert.equal(json(status).authenticated, false);
+
+  const csrf = readCookie(status.headers['set-cookie'], 'localia_csrf');
+  assert.ok(csrf, 'status debe emitir la cookie CSRF');
+
+  const setup = await app.inject({
+    method: 'POST',
+    url: '/api/setup',
+    headers: { cookie: `localia_csrf=${csrf}`, 'x-csrf-token': csrf! },
+    payload: { username: 'admin', password: 'secreto-admin-123', displayName: 'Administradora' },
+  });
+  assert.equal(setup.statusCode, 200, setup.body);
+  assert.equal(json(setup).user.role, 'admin');
+
+  const adminSession = readCookie(setup.headers['set-cookie'], 'localia_session');
+  const adminCsrf = readCookie(setup.headers['set-cookie'], 'localia_csrf');
+  assert.ok(adminSession);
+  assert.ok(adminCsrf);
+
+  const adminCookies = `localia_session=${adminSession}; localia_csrf=${adminCsrf}`;
+  const adminHeaders = { cookie: adminCookies, 'x-csrf-token': adminCsrf! };
+
+  const me = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: adminCookies } });
+  assert.equal(me.statusCode, 200);
+  assert.equal(json(me).user.username, 'admin');
+
+  /* ----------------------------- seguridad ----------------------------- */
+
+  const noCsrf = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers: { cookie: adminCookies },
+    payload: { model: 'gemma4:e2b-it-qat' },
+  });
+  assert.equal(noCsrf.statusCode, 403);
+
+  const badOrigin = await app.inject({
+    method: 'GET',
+    url: '/api/status',
+    headers: { origin: 'http://evil.example' },
+  });
+  assert.equal(badOrigin.statusCode, 403);
+
+  const anonymous = await app.inject({
+    method: 'GET',
+    url: '/api/conversations',
+    headers: { cookie: `localia_csrf=${adminCsrf}` },
+  });
+  assert.equal(anonymous.statusCode, 401);
+
+  const badModel = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers: adminHeaders,
+    payload: { model: 'qwen3:8b' },
+  });
+  assert.equal(badModel.statusCode, 400);
+
+  /* --------------------------- conversaciones -------------------------- */
+
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers: adminHeaders,
+    payload: { model: 'gemma4:e2b-it-qat', temperature: 0.5, numCtx: 4096 },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const conversation = json(created).conversation;
+  assert.equal(conversation.model, 'gemma4:e2b-it-qat');
+  assert.equal(conversation.temperature, 0.5);
+  assert.equal(conversation.numCtx, 4096);
+
+  store.addMessage({ conversationId: conversation.id, role: 'user', content: 'Háblame de la sucesión de Fibonacci' });
+
+  const search = await app.inject({
+    method: 'GET',
+    url: '/api/conversations?q=Fibonacci',
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(search.statusCode, 200);
+  assert.equal(json(search).conversations.length, 1);
+  assert.match(json(search).conversations[0].preview, /Fibonacci/);
+
+  const exportMd = await app.inject({
+    method: 'GET',
+    url: `/api/conversations/${conversation.id}/export?format=md`,
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(exportMd.statusCode, 200);
+  assert.match(exportMd.headers['content-type'] as string, /text\/markdown/);
+  assert.match(exportMd.body, /Fibonacci/);
+
+  const chatDown = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages`,
+    headers: adminHeaders,
+    payload: { content: 'hola' },
+  });
+  assert.equal(chatDown.statusCode, 503);
+
+  /* ------------------------------ usuarios ----------------------------- */
+
+  const bob = await app.inject({
+    method: 'POST',
+    url: '/api/admin/users',
+    headers: adminHeaders,
+    payload: { username: 'bob', password: 'secreto-bob-123', displayName: 'Bob' },
+  });
+  assert.equal(bob.statusCode, 201, bob.body);
+  assert.equal(json(bob).user.role, 'user');
+  const bobId = json(bob).user.id;
+
+  const login = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { cookie: `localia_csrf=${adminCsrf}`, 'x-csrf-token': adminCsrf! },
+    payload: { username: 'bob', password: 'secreto-bob-123' },
+  });
+  assert.equal(login.statusCode, 200, login.body);
+  const bobSession = readCookie(login.headers['set-cookie'], 'localia_session');
+  const bobCsrf = readCookie(login.headers['set-cookie'], 'localia_csrf');
+  const bobCookies = `localia_session=${bobSession}; localia_csrf=${bobCsrf}`;
+
+  const forbidden = await app.inject({
+    method: 'GET',
+    url: '/api/admin/users',
+    headers: { cookie: bobCookies },
+  });
+  assert.equal(forbidden.statusCode, 403);
+
+  const foreign = await app.inject({
+    method: 'GET',
+    url: `/api/conversations/${conversation.id}`,
+    headers: { cookie: bobCookies },
+  });
+  assert.equal(foreign.statusCode, 404);
+
+  const users = await app.inject({ method: 'GET', url: '/api/admin/users', headers: { cookie: adminCookies } });
+  assert.equal(users.statusCode, 200);
+  assert.equal(json(users).users.length, 2);
+
+  const resetBob = await app.inject({
+    method: 'POST',
+    url: `/api/admin/users/${bobId}/password`,
+    headers: adminHeaders,
+    payload: { password: 'nueva-clave-bob' },
+  });
+  assert.equal(resetBob.statusCode, 200);
+
+  const stale = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: bobCookies } });
+  assert.equal(stale.statusCode, 401, 'cambiar la contraseña invalida las sesiones');
+
+  const remove = await app.inject({
+    method: 'DELETE',
+    url: `/api/conversations/${conversation.id}`,
+    headers: adminHeaders,
+  });
+  assert.equal(remove.statusCode, 204);
+
+  const gone = await app.inject({
+    method: 'GET',
+    url: `/api/conversations/${conversation.id}`,
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(gone.statusCode, 404);
+});
+
+test('el login limita los intentos fallidos', async () => {
+  let limited = false;
+  for (let i = 0; i < 15; i++) {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { cookie: 'localia_csrf=test', 'x-csrf-token': 'test' },
+      payload: { username: 'nadie', password: 'intento-fallido' },
+    });
+    if (res.statusCode === 429) {
+      limited = true;
+      break;
+    }
+    assert.equal(res.statusCode, 401);
+  }
+  assert.equal(limited, true);
+});

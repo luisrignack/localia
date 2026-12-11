@@ -1,0 +1,162 @@
+import { useEffect, useRef, useState } from 'react';
+import { Download, Menu, SlidersHorizontal } from 'lucide-react';
+import type { Conversation, ModelInfo } from '../lib/types.ts';
+import { Select } from './ui.tsx';
+import { cn } from '../lib/utils.ts';
+
+interface Props {
+  conversation: Conversation | null;
+  models: ModelInfo[];
+  model: string;
+  online: boolean;
+  streaming: boolean;
+  onOpenSidebar: () => void;
+  onModelChange: (model: string) => void;
+  onRenameTitle: (title: string) => void;
+  onOpenSettings: () => void;
+  onExport: (format: 'md' | 'json') => void;
+}
+
+export default function TopBar({
+  conversation,
+  models,
+  model,
+  online,
+  streaming,
+  onOpenSidebar,
+  onModelChange,
+  onRenameTitle,
+  onOpenSettings,
+  onExport,
+}: Props) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportRef = useRef<HTMLDivElement>(null);
+
+  const title = conversation?.title || 'Nueva conversación';
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onClick = (event: MouseEvent) => {
+      if (!exportRef.current?.contains(event.target as Node)) setExportOpen(false);
+    };
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, [exportOpen]);
+
+  const startEditing = () => {
+    if (!conversation) return;
+    setDraft(conversation.title);
+    setEditing(true);
+  };
+
+  const commit = () => {
+    setEditing(false);
+    const value = draft.trim();
+    if (value && value !== conversation?.title) onRenameTitle(value);
+  };
+
+  return (
+    <header className="sticky top-0 z-30 flex h-[52px] shrink-0 items-center gap-2 border-b border-line bg-canvas/85 px-2.5 backdrop-blur-md sm:px-4">
+      <button
+        type="button"
+        onClick={onOpenSidebar}
+        className="rounded-sm p-2 text-muted transition hover:bg-surface-2 hover:text-ink md:hidden"
+        aria-label="Abrir historial"
+      >
+        <Menu size={18} />
+      </button>
+
+      {editing ? (
+        <input
+          autoFocus
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit();
+            if (event.key === 'Escape') setEditing(false);
+          }}
+          className="h-8 min-w-0 flex-1 rounded-sm border border-line bg-surface px-2 text-[13.5px] font-medium focus:outline-none"
+          aria-label="Título de la conversación"
+        />
+      ) : (
+        <button
+          type="button"
+          onClick={startEditing}
+          disabled={!conversation}
+          className={cn(
+            'min-w-0 flex-1 truncate rounded-sm px-1.5 py-1 text-left text-[13.5px] font-medium transition',
+            conversation ? 'hover:bg-surface-2' : 'text-faint'
+          )}
+          title={conversation ? 'Renombrar conversación' : undefined}
+        >
+          {title}
+        </button>
+      )}
+
+      <span
+        className={cn('hidden h-2 w-2 shrink-0 rounded-full sm:block', online ? 'bg-ok' : 'bg-danger')}
+        title={online ? 'Ollama conectado' : 'Ollama sin conexión'}
+      />
+
+      <Select
+        value={models.some((item) => item.name === model) ? model : (models[0]?.name ?? '')}
+        onChange={(event) => onModelChange(event.target.value)}
+        disabled={streaming || models.length === 0}
+        className="h-8 w-[180px] shrink-0 text-[12.5px] sm:w-[230px]"
+        aria-label="Modelo"
+        title="Modelo"
+      >
+        {models.length === 0 && <option value="">Sin modelos</option>}
+        {models.map((item) => (
+          <option key={item.name} value={item.name}>
+            {item.name}
+          </option>
+        ))}
+      </Select>
+
+      <button
+        type="button"
+        onClick={onOpenSettings}
+        disabled={!conversation}
+        className="rounded-sm p-2 text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-40"
+        aria-label="Ajustes del modelo"
+        title="Parámetros del modelo"
+      >
+        <SlidersHorizontal size={16} />
+      </button>
+
+      <div className="relative" ref={exportRef}>
+        <button
+          type="button"
+          onClick={() => setExportOpen((value) => !value)}
+          disabled={!conversation}
+          className="rounded-sm p-2 text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-40"
+          aria-label="Exportar conversación"
+          title="Exportar"
+        >
+          <Download size={16} />
+        </button>
+        {exportOpen && conversation && (
+          <div className="anim-in absolute right-0 z-30 mt-1 w-40 overflow-hidden rounded-md border border-line bg-surface py-1 shadow-[var(--shadow-soft)]">
+            {(['md', 'json'] as const).map((format) => (
+              <button
+                key={format}
+                type="button"
+                onClick={() => {
+                  setExportOpen(false);
+                  onExport(format);
+                }}
+                className="block w-full px-3 py-1.5 text-left text-[13px] text-ink-soft transition hover:bg-surface-2 hover:text-ink"
+              >
+                {format === 'md' ? 'Markdown (.md)' : 'JSON (.json)'}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </header>
+  );
+}

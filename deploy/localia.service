@@ -1,0 +1,27 @@
+[Unit]
+Description=Localia, interfaz web para Ollama
+Documentation=file:///opt/localia/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=localia
+Group=localia
+WorkingDirectory=/opt/localia
+EnvironmentFile=/etc/localia/localia.env
+ExecStart=/usr/bin/node server/index.ts
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+# Endurecimiento básico
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/localia
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

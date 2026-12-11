@@ -1,0 +1,253 @@
+import type {
+  Conversation,
+  Message,
+  ModelsResponse,
+  StatusResponse,
+  User,
+} from './types.ts';
+
+export class ApiError extends Error {
+  status: number;
+  field?: string | null;
+
+  constructor(status: number, message: string, field?: string | null) {
+    super(message);
+    this.status = status;
+    this.field = field ?? null;
+  }
+}
+
+export const UNAUTHORIZED_EVENT = 'localia:unauthorized';
+
+function csrfToken(): string {
+  const match = document.cookie.match(/(?:^|;\s*)localia_csrf=([^;]+)/);
+  return match?.[1] ? decodeURIComponent(match[1]) : '';
+}
+
+async function request<T>(
+  path: string,
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {}
+): Promise<T> {
+  const method = options.method ?? 'GET';
+  const headers: Record<string, string> = { accept: 'application/json' };
+
+  if (method !== 'GET' && method !== 'HEAD') {
+    headers['x-csrf-token'] = csrfToken();
+    if (options.body !== undefined) headers['content-type'] = 'application/json';
+  }
+
+  const res = await fetch(path, {
+    method,
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    credentials: 'same-origin',
+    signal: options.signal,
+  });
+
+  if (res.status === 401) {
+    window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+  }
+
+  if (!res.ok) {
+    let message = `Error ${res.status}`;
+    let field: string | null = null;
+    try {
+      const data = (await res.json()) as { error?: string; field?: string | null };
+      if (data?.error) message = data.error;
+      field = data?.field ?? null;
+    } catch {
+      /* respuesta sin JSON */
+    }
+    throw new ApiError(res.status, message, field);
+  }
+
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+/* ------------------------------------------------------------------ */
+/* Autenticación                                                       */
+/* ------------------------------------------------------------------ */
+
+export const api = {
+  status: () => request<StatusResponse>('/api/status'),
+
+  login: (username: string, password: string) =>
+    request<{ user: User }>('/api/auth/login', {
+      method: 'POST',
+      body: { username, password },
+    }),
+
+  setup: (input: { username: string; password: string; displayName?: string }) =>
+    request<{ user: User }>('/api/setup', { method: 'POST', body: input }),
+
+  logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
+
+  me: () => request<{ user: User }>('/api/me'),
+
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<{ ok: true }>('/api/me/password', {
+      method: 'POST',
+      body: { currentPassword, newPassword },
+    }),
+
+  /* Modelos */
+  models: () => request<ModelsResponse>('/api/models'),
+
+  /* Conversaciones */
+  conversations: (q = '', signal?: AbortSignal) =>
+    request<{ conversations: Conversation[] }>(
+      `/api/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+      { signal }
+    ),
+
+  conversation: (id: string, signal?: AbortSignal) =>
+    request<{ conversation: Conversation; messages: Message[] }>(`/api/conversations/${id}`, { signal }),
+
+  createConversation: (input: {
+    model: string;
+    systemPrompt?: string;
+    temperature?: number;
+    numCtx?: number;
+  }) => request<{ conversation: Conversation }>('/api/conversations', { method: 'POST', body: input }),
+
+  updateConversation: (
+    id: string,
+    patch: Partial<Pick<Conversation, 'title' | 'model' | 'systemPrompt' | 'temperature' | 'numCtx' | 'pinned'>>
+  ) =>
+    request<{ conversation: Conversation }>(`/api/conversations/${id}`, {
+      method: 'PATCH',
+      body: patch,
+    }),
+
+  deleteConversation: (id: string) =>
+    request<void>(`/api/conversations/${id}`, { method: 'DELETE' }),
+
+  exportUrl: (id: string, format: 'md' | 'json') =>
+    `/api/conversations/${id}/export?format=${format}`,
+
+  /* Administración */
+  listUsers: () => request<{ users: User[] }>('/api/admin/users'),
+
+  createUser: (input: { username: string; password: string; displayName?: string; role?: 'admin' | 'user' }) =>
+    request<{ user: User }>('/api/admin/users', { method: 'POST', body: input }),
+
+  resetPassword: (id: string, password: string) =>
+    request<{ ok: true }>(`/api/admin/users/${id}/password`, {
+      method: 'POST',
+      body: { password },
+    }),
+
+  deleteUser: (id: string) => request<void>(`/api/admin/users/${id}`, { method: 'DELETE' }),
+};
+
+/* ------------------------------------------------------------------ */
+/* Streaming de mensajes (SSE sobre POST)                              */
+/* ------------------------------------------------------------------ */
+
+export interface StreamHandlers {
+  onMeta?: (data: { conversationId: string; userMessage: Message | null; title: string }) => void;
+  onThinking?: (text: string) => void;
+  onToken?: (text: string) => void;
+  onDone?: (data: {
+    message: Message | null;
+    stats: Record<string, unknown> | null;
+    stopped: boolean;
+    title: string;
+    failed?: string | null;
+  }) => void;
+  onError?: (message: string) => void;
+}
+
+export async function streamMessage(
+  conversationId: string,
+  body: { content?: string; regenerate?: boolean },
+  handlers: StreamHandlers,
+  signal: AbortSignal
+): Promise<void> {
+  const res = await fetch(`/api/conversations/${conversationId}/messages`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+      'x-csrf-token': csrfToken(),
+    },
+    body: JSON.stringify(body),
+    credentials: 'same-origin',
+    signal,
+  });
+
+  if (!res.ok) {
+    let message = `Error ${res.status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data?.error) message = data.error;
+    } catch {
+      /* sin cuerpo JSON */
+    }
+    throw new ApiError(res.status, message);
+  }
+
+  if (!res.body) throw new ApiError(500, 'El servidor no devolvió un stream');
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  const dispatch = (block: string): void => {
+    let event = 'message';
+    const dataLines: string[] = [];
+
+    for (const rawLine of block.split('\n')) {
+      const line = rawLine.replace(/\r$/, '');
+      if (line.startsWith('event:')) event = line.slice(6).trim();
+      else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
+    }
+    if (!dataLines.length) return;
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(dataLines.join('\n'));
+    } catch {
+      return;
+    }
+
+    switch (event) {
+      case 'meta':
+        handlers.onMeta?.(payload as never);
+        break;
+      case 'thinking':
+        handlers.onThinking?.((payload as { text: string }).text);
+        break;
+      case 'token':
+        handlers.onToken?.((payload as { text: string }).text);
+        break;
+      case 'done':
+        handlers.onDone?.(payload as never);
+        break;
+      case 'error':
+        handlers.onError?.((payload as { message: string }).message);
+        break;
+      default:
+        break;
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      let boundary: number;
+      while ((boundary = buffer.indexOf('\n\n')) >= 0) {
+        const block = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (block.trim()) dispatch(block);
+      }
+    }
+    if (buffer.trim()) dispatch(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+}

@@ -1,0 +1,365 @@
+import { db, nowIso, uid } from './db.ts';
+
+export type Role = 'admin' | 'user';
+
+export interface UserRow {
+  id: string;
+  username: string;
+  display_name: string;
+  password_hash: string;
+  role: Role;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export interface PublicUser {
+  id: string;
+  username: string;
+  displayName: string;
+  role: Role;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  model: string;
+  systemPrompt: string;
+  temperature: number;
+  numCtx: number;
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+  preview?: string;
+  messageCount?: number;
+}
+
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  thinking: string;
+  model: string | null;
+  stats: Record<string, unknown> | null;
+  stopped: boolean;
+  createdAt: string;
+  seq: number;
+}
+
+const toPublicUser = (row: UserRow): PublicUser => ({
+  id: row.id,
+  username: row.username,
+  displayName: row.display_name || row.username,
+  role: row.role,
+  createdAt: row.created_at,
+  lastLoginAt: row.last_login_at,
+});
+
+/* ------------------------------------------------------------------ */
+/* Usuarios                                                            */
+/* ------------------------------------------------------------------ */
+
+export function countUsers(): number {
+  const row = db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number };
+  return row.n;
+}
+
+export function countAdmins(): number {
+  const row = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").get() as { n: number };
+  return row.n;
+}
+
+export function createUser(input: {
+  username: string;
+  displayName?: string;
+  passwordHash: string;
+  role?: Role;
+}): PublicUser {
+  const id = uid();
+  db.prepare(
+    'INSERT INTO users (id, username, display_name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(id, input.username, input.displayName ?? input.username, input.passwordHash, input.role ?? 'user', nowIso());
+  return getUserById(id)!;
+}
+
+export function getUserById(id: string): PublicUser | null {
+  const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
+  return row ? toPublicUser(row) : null;
+}
+
+export function findUserByUsername(username: string): UserRow | null {
+  return (db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username) as UserRow | undefined) ?? null;
+}
+
+export function listUsers(): PublicUser[] {
+  const rows = db.prepare('SELECT * FROM users ORDER BY created_at ASC').all() as unknown as UserRow[];
+  return rows.map(toPublicUser);
+}
+
+export function touchLogin(id: string): void {
+  db.prepare('UPDATE users SET last_login_at = ? WHERE id = ?').run(nowIso(), id);
+}
+
+export function setPassword(id: string, passwordHash: string): void {
+  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+}
+
+export function deleteUser(id: string): void {
+  db.prepare('DELETE FROM users WHERE id = ?').run(id);
+}
+
+/* ------------------------------------------------------------------ */
+/* Sesiones                                                            */
+/* ------------------------------------------------------------------ */
+
+export function insertSession(
+  id: string,
+  userId: string,
+  createdAt: string,
+  expiresAt: string,
+  ip: string | null,
+  userAgent: string | null
+): void {
+  db.prepare(
+    'INSERT INTO sessions (id, user_id, created_at, expires_at, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(id, userId, createdAt, expiresAt, ip, userAgent);
+}
+
+export function getSession(id: string): { sessionId: string; expiresAt: string; user: PublicUser } | null {
+  const row = db
+    .prepare(
+      `SELECT s.id AS sid, s.expires_at AS sexp, u.*
+         FROM sessions s JOIN users u ON u.id = s.user_id
+        WHERE s.id = ?`
+    )
+    .get(id) as (UserRow & { sid: string; sexp: string }) | undefined;
+
+  if (!row) return null;
+  return { sessionId: row.sid, expiresAt: row.sexp, user: toPublicUser(row) };
+}
+
+export function touchSession(id: string, expiresAt: string): void {
+  db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(expiresAt, id);
+}
+
+export function deleteSession(id: string): void {
+  db.prepare('DELETE FROM sessions WHERE id = ?').run(id);
+}
+
+export function deleteUserSessions(userId: string, exceptSessionId?: string): void {
+  if (exceptSessionId) {
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND id <> ?').run(userId, exceptSessionId);
+  } else {
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(userId);
+  }
+}
+
+export function deleteExpiredSessions(): number {
+  const info = db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowIso());
+  return Number(info.changes);
+}
+
+/* ------------------------------------------------------------------ */
+/* Conversaciones                                                      */
+/* ------------------------------------------------------------------ */
+
+const mapConversation = (row: Record<string, unknown>): Conversation => ({
+  id: String(row.id),
+  title: String(row.title ?? ''),
+  model: String(row.model),
+  systemPrompt: String(row.system_prompt ?? ''),
+  temperature: Number(row.temperature ?? 0.8),
+  numCtx: Number(row.num_ctx ?? 8192),
+  pinned: Boolean(row.pinned),
+  createdAt: String(row.created_at),
+  updatedAt: String(row.updated_at),
+  preview: row.preview === undefined || row.preview === null ? undefined : String(row.preview),
+  messageCount: row.message_count === undefined ? undefined : Number(row.message_count),
+});
+
+export function listConversations(userId: string, search = ''): Conversation[] {
+  const term = `%${search.trim()}%`;
+  const rows = db
+    .prepare(
+      `SELECT c.*,
+              (SELECT m.content FROM messages m
+                WHERE m.conversation_id = c.id AND m.role = 'user'
+                ORDER BY m.seq LIMIT 1) AS preview,
+              (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
+         FROM conversations c
+        WHERE c.user_id = ?
+          AND (? = '%%' OR c.title LIKE ? OR EXISTS (
+                SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.content LIKE ?))
+        ORDER BY c.pinned DESC, c.updated_at DESC
+        LIMIT 300`
+    )
+    .all(userId, term, term, term) as Record<string, unknown>[];
+  return rows.map(mapConversation);
+}
+
+export function getConversation(id: string, userId: string): Conversation | null {
+  const row = db.prepare('SELECT * FROM conversations WHERE id = ? AND user_id = ?').get(id, userId) as
+    | Record<string, unknown>
+    | undefined;
+  return row ? mapConversation(row) : null;
+}
+
+export function createConversation(input: {
+  userId: string;
+  model: string;
+  systemPrompt?: string;
+  temperature?: number;
+  numCtx?: number;
+}): Conversation {
+  const id = uid();
+  const now = nowIso();
+  db.prepare(
+    `INSERT INTO conversations (id, user_id, title, model, system_prompt, temperature, num_ctx, created_at, updated_at)
+     VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    input.userId,
+    input.model,
+    input.systemPrompt ?? '',
+    input.temperature ?? 0.8,
+    input.numCtx ?? 8192,
+    now,
+    now
+  );
+  return getConversation(id, input.userId)!;
+}
+
+export function updateConversation(
+  id: string,
+  userId: string,
+  patch: Partial<Pick<Conversation, 'title' | 'model' | 'systemPrompt' | 'temperature' | 'numCtx' | 'pinned'>>
+): Conversation | null {
+  const fields: string[] = [];
+  const values: unknown[] = [];
+
+  if (patch.title !== undefined) {
+    fields.push('title = ?');
+    values.push(patch.title);
+  }
+  if (patch.model !== undefined) {
+    fields.push('model = ?');
+    values.push(patch.model);
+  }
+  if (patch.systemPrompt !== undefined) {
+    fields.push('system_prompt = ?');
+    values.push(patch.systemPrompt);
+  }
+  if (patch.temperature !== undefined) {
+    fields.push('temperature = ?');
+    values.push(patch.temperature);
+  }
+  if (patch.numCtx !== undefined) {
+    fields.push('num_ctx = ?');
+    values.push(patch.numCtx);
+  }
+  if (patch.pinned !== undefined) {
+    fields.push('pinned = ?');
+    values.push(patch.pinned ? 1 : 0);
+  }
+
+  if (!fields.length) return getConversation(id, userId);
+
+  fields.push('updated_at = ?');
+  values.push(nowIso());
+  values.push(id, userId);
+
+  db.prepare(`UPDATE conversations SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`).run(
+    ...(values as string[])
+  );
+  return getConversation(id, userId);
+}
+
+export function touchConversation(id: string): void {
+  db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(nowIso(), id);
+}
+
+export function deleteConversation(id: string, userId: string): boolean {
+  const info = db.prepare('DELETE FROM conversations WHERE id = ? AND user_id = ?').run(id, userId);
+  return Number(info.changes) > 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Mensajes                                                            */
+/* ------------------------------------------------------------------ */
+
+const mapMessage = (row: Record<string, unknown>): Message => ({
+  id: String(row.id),
+  role: row.role as 'user' | 'assistant',
+  content: String(row.content ?? ''),
+  thinking: String(row.thinking ?? ''),
+  model: row.model === null || row.model === undefined ? null : String(row.model),
+  stats: row.stats ? (JSON.parse(String(row.stats)) as Record<string, unknown>) : null,
+  stopped: Boolean(row.stopped),
+  createdAt: String(row.created_at),
+  seq: Number(row.seq),
+});
+
+export function listMessages(conversationId: string): Message[] {
+  const rows = db
+    .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY seq ASC')
+    .all(conversationId) as Record<string, unknown>[];
+  return rows.map(mapMessage);
+}
+
+export function addMessage(input: {
+  conversationId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  thinking?: string;
+  model?: string | null;
+  stats?: Record<string, unknown> | null;
+  stopped?: boolean;
+}): Message {
+  const next = db
+    .prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM messages WHERE conversation_id = ?')
+    .get(input.conversationId) as { seq: number };
+
+  const id = uid();
+  db.prepare(
+    `INSERT INTO messages (id, conversation_id, role, content, thinking, model, stats, stopped, created_at, seq)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    input.conversationId,
+    input.role,
+    input.content,
+    input.thinking ?? '',
+    input.model ?? null,
+    input.stats ? JSON.stringify(input.stats) : null,
+    input.stopped ? 1 : 0,
+    nowIso(),
+    next.seq
+  );
+
+  touchConversation(input.conversationId);
+  return mapMessage(
+    db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Record<string, unknown>
+  );
+}
+
+/** Elimina la última respuesta del asistente (para "regenerar"). */
+export function deleteLastAssistant(conversationId: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT id FROM messages
+        WHERE conversation_id = ? AND role = 'assistant'
+        ORDER BY seq DESC LIMIT 1`
+    )
+    .get(conversationId) as { id: string } | undefined;
+  if (!row) return false;
+  db.prepare('DELETE FROM messages WHERE id = ?').run(row.id);
+  return true;
+}
+
+export function hasUserMessages(conversationId: string): boolean {
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND role = 'user'")
+    .get(conversationId) as { n: number };
+  return row.n > 0;
+}

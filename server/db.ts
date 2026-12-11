@@ -1,0 +1,87 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { config } from './config.ts';
+
+mkdirSync(config.dataDir, { recursive: true });
+
+export const db = new DatabaseSync(join(config.dataDir, 'localia.db'));
+
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 5000;
+  PRAGMA synchronous = NORMAL;
+`);
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id            TEXT PRIMARY KEY,
+    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name  TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
+    created_at    TEXT NOT NULL,
+    last_login_at TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS sessions (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    ip         TEXT,
+    user_agent TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS conversations (
+    id            TEXT PRIMARY KEY,
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    title         TEXT NOT NULL DEFAULT '',
+    model         TEXT NOT NULL,
+    system_prompt TEXT NOT NULL DEFAULT '',
+    temperature   REAL NOT NULL DEFAULT 0.8,
+    num_ctx       INTEGER NOT NULL DEFAULT 8192,
+    pinned        INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS messages (
+    id              TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    role            TEXT NOT NULL CHECK (role IN ('user','assistant')),
+    content         TEXT NOT NULL DEFAULT '',
+    thinking        TEXT NOT NULL DEFAULT '',
+    model           TEXT,
+    stats           TEXT,
+    stopped         INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    seq             INTEGER NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conversation_id, seq);
+  CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+  CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+`);
+
+export const nowIso = (): string => new Date().toISOString();
+export const uid = (): string => randomUUID();
+
+export function tx<T>(fn: () => T): T {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      /* la transacción ya podía estar cerrada */
+    }
+    throw err;
+  }
+}

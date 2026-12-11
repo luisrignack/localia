@@ -1,0 +1,13 @@
+node_modules
+dist
+data
+.git
+.env
+.env.*
+*.log
+*.png
+.playwright-mcp
+coverage
+tests
+deploy
+README.md

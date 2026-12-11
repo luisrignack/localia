@@ -1,0 +1,117 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyCookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { config } from './config.ts';
+import { securityPlugin } from './security.ts';
+import { HttpError } from './errors.ts';
+import authRoutes from './routes/auth.ts';
+import modelRoutes from './routes/models.ts';
+import conversationRoutes from './routes/conversations.ts';
+import adminRoutes from './routes/admin.ts';
+
+export async function buildApp(): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: {
+      level: process.env.LOG_LEVEL ?? 'info',
+    },
+    bodyLimit: config.maxBodyBytes,
+    trustProxy: config.trustProxy,
+    requestTimeout: 0,
+    connectionTimeout: 0,
+    keepAliveTimeout: 72_000,
+  });
+
+  await app.register(fastifyCookie);
+
+  securityPlugin(app);
+
+  await app.register(rateLimit, {
+    global: true,
+    max: 600,
+    timeWindow: '1 minute',
+    errorResponseBuilder: () =>
+      Object.assign(new Error('Demasiadas peticiones. Espera un momento.'), { statusCode: 429 }),
+  });
+
+  await app.register(helmet, {
+    crossOriginEmbedderPolicy: false,
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        // Shiki aplica colores con atributos style en línea.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        fontSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'none'"],
+        frameAncestors: ["'none'"],
+        formAction: ["'self'"],
+        upgradeInsecureRequests: null,
+      },
+    },
+  });
+
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof z.ZodError) {
+      const issue = err.issues[0];
+      return reply.code(400).send({
+        error: issue?.message ?? 'Datos inválidos',
+        field: issue?.path?.join('.') ?? null,
+      });
+    }
+
+    if (err instanceof HttpError) {
+      return reply.code(err.status).send({ error: err.message });
+    }
+
+    const status = (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) {
+      if (status === 429) return reply.code(429).send({ error: 'Demasiadas peticiones. Espera un momento.' });
+      return reply.code(status).send({ error: err instanceof Error ? err.message : 'Petición inválida' });
+    }
+
+    req.log.error(err);
+    return reply.code(500).send({ error: 'Error interno del servidor' });
+  });
+
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Ruta no encontrada' });
+
+    const index = join(config.webDir, 'index.html');
+    if (req.method === 'GET' && existsSync(index)) {
+      return reply.sendFile('index.html');
+    }
+    return reply.code(404).send({ error: 'No encontrado' });
+  });
+
+  if (existsSync(config.webDir)) {
+    await app.register(fastifyStatic, {
+      root: config.webDir,
+      prefix: '/',
+      index: ['index.html'],
+      cacheControl: false,
+      setHeaders: (res, filePath) => {
+        // Los assets de Vite llevan hash en el nombre; el HTML nunca se cachea.
+        if (/[\\/]assets[\\/]/.test(filePath)) {
+          res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+        } else {
+          res.setHeader('cache-control', 'no-cache');
+        }
+      },
+    });
+  }
+
+  await app.register(authRoutes);
+  await app.register(modelRoutes);
+  await app.register(conversationRoutes);
+  await app.register(adminRoutes);
+
+  return app;
+}

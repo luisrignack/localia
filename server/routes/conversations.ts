@@ -1,0 +1,316 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { config } from '../config.ts';
+import { authenticate } from '../security.ts';
+import * as store from '../store.ts';
+import { badRequest, notFound, HttpError } from '../errors.ts';
+import { chatStream, isAllowedModel, listModels, type ChatChunk } from '../ollama.ts';
+
+const idSchema = z.string().min(8).max(64);
+
+const paramsSchema = z.object({ id: idSchema });
+
+const createSchema = z.object({
+  model: z.string().min(1).max(200),
+  systemPrompt: z.string().max(8000).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  numCtx: z.number().int().min(512).max(131072).optional(),
+});
+
+const updateSchema = z.object({
+  title: z.string().trim().max(200).optional(),
+  model: z.string().min(1).max(200).optional(),
+  systemPrompt: z.string().max(8000).optional(),
+  temperature: z.number().min(0).max(2).optional(),
+  numCtx: z.number().int().min(512).max(131072).optional(),
+  pinned: z.boolean().optional(),
+});
+
+const messageSchema = z.object({
+  content: z.string().max(100_000).optional(),
+  regenerate: z.boolean().optional(),
+});
+
+const activeStreams = new Set<string>();
+
+function deriveTitle(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return 'Nueva conversación';
+  return clean.length > 70 ? `${clean.slice(0, 70).trimEnd()}…` : clean;
+}
+
+function owned(id: string, userId: string): store.Conversation {
+  const conversation = store.getConversation(id, userId);
+  if (!conversation) throw notFound('Conversación no encontrada');
+  return conversation;
+}
+
+function sseHeaders(reply: FastifyReply): void {
+  reply.hijack();
+  reply.raw.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  reply.raw.flushHeaders?.();
+}
+
+function makeSender(raw: import('node:http').ServerResponse) {
+  return (event: string, data: unknown): void => {
+    if (raw.writableEnded || raw.destroyed) return;
+    try {
+      raw.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    } catch {
+      /* el cliente ya cerró */
+    }
+  };
+}
+
+const CHARS_PER_TOKEN = 4;
+
+/** Conserva los mensajes más recientes que caben en la ventana de contexto. */
+export function fitToContext<T extends { content: string }>(messages: T[], numCtx: number): T[] {
+  const budget = Math.max(1024, Math.floor(numCtx * 0.9));
+  let used = 0;
+  const kept: T[] = [];
+
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const approx = Math.ceil(messages[i].content.length / CHARS_PER_TOKEN) + 8;
+    if (kept.length > 0 && used + approx > budget) break;
+    used += approx;
+    kept.unshift(messages[i]);
+  }
+  return kept;
+}
+
+function pickStats(chunk: ChatChunk): Record<string, unknown> {
+  return {
+    doneReason: chunk.done_reason ?? null,
+    totalDuration: chunk.total_duration ?? null,
+    loadDuration: chunk.load_duration ?? null,
+    promptEvalCount: chunk.prompt_eval_count ?? null,
+    promptEvalDuration: chunk.prompt_eval_duration ?? null,
+    evalCount: chunk.eval_count ?? null,
+    evalDuration: chunk.eval_duration ?? null,
+  };
+}
+
+export default async function conversationRoutes(app: FastifyInstance): Promise<void> {
+  app.get('/api/conversations', { preHandler: authenticate }, async (req) => {
+    const query = z
+      .object({ q: z.string().trim().max(120).optional() })
+      .parse(req.query ?? {});
+    return { conversations: store.listConversations(req.auth!.user.id, query.q ?? '') };
+  });
+
+  app.post('/api/conversations', { preHandler: authenticate }, async (req, reply) => {
+    const body = createSchema.parse(req.body ?? {});
+    if (!isAllowedModel(body.model)) throw badRequest('Modelo no permitido');
+
+    const conversation = store.createConversation({
+      userId: req.auth!.user.id,
+      model: body.model,
+      systemPrompt: body.systemPrompt ?? '',
+      temperature: body.temperature ?? 0.8,
+      numCtx: body.numCtx ?? 8192,
+    });
+    reply.code(201);
+    return { conversation };
+  });
+
+  app.get('/api/conversations/:id', { preHandler: authenticate }, async (req) => {
+    const { id } = paramsSchema.parse(req.params);
+    const conversation = owned(id, req.auth!.user.id);
+    return { conversation, messages: store.listMessages(id) };
+  });
+
+  app.patch('/api/conversations/:id', { preHandler: authenticate }, async (req) => {
+    const { id } = paramsSchema.parse(req.params);
+    const patch = updateSchema.parse(req.body ?? {});
+    owned(id, req.auth!.user.id);
+
+    if (patch.model && !isAllowedModel(patch.model)) throw badRequest('Modelo no permitido');
+
+    const conversation = store.updateConversation(id, req.auth!.user.id, patch);
+    return { conversation };
+  });
+
+  app.delete('/api/conversations/:id', { preHandler: authenticate }, async (req, reply) => {
+    const { id } = paramsSchema.parse(req.params);
+    if (activeStreams.has(id)) throw new HttpError(409, 'Hay una respuesta en curso');
+    if (!store.deleteConversation(id, req.auth!.user.id)) throw notFound('Conversación no encontrada');
+    reply.code(204);
+  });
+
+  app.get('/api/conversations/:id/export', { preHandler: authenticate }, async (req, reply) => {
+    const { id } = paramsSchema.parse(req.params);
+    const format = z.enum(['md', 'json']).parse((req.query as { format?: string }).format ?? 'md');
+    const conversation = owned(id, req.auth!.user.id);
+    const messages = store.listMessages(id);
+
+    if (format === 'json') {
+      reply.header('content-disposition', `attachment; filename="localia-${id.slice(0, 8)}.json"`);
+      reply.type('application/json; charset=utf-8');
+      return { conversation, messages };
+    }
+
+    const lines: string[] = [
+      `# ${conversation.title || 'Conversación'}`,
+      '',
+      `- Modelo: \`${conversation.model}\``,
+      `- Creada: ${new Date(conversation.createdAt).toLocaleString('es-ES')}`,
+      `- Mensajes: ${messages.length}`,
+      '',
+      '---',
+      '',
+    ];
+
+    for (const message of messages) {
+      lines.push(message.role === 'user' ? '## Tú' : `## Localia${message.model ? ` · ${message.model}` : ''}`);
+      lines.push('');
+      if (message.thinking.trim()) {
+        lines.push('<details><summary>Razonamiento</summary>', '', '```text', message.thinking.trim(), '```', '', '</details>', '');
+      }
+      lines.push(message.content.trim() || '_(sin contenido)_', '');
+    }
+
+    reply.header('content-disposition', `attachment; filename="localia-${id.slice(0, 8)}.md"`);
+    reply.type('text/markdown; charset=utf-8');
+    return lines.join('\n');
+  });
+
+  app.post('/api/conversations/:id/messages', { preHandler: authenticate }, async (req: FastifyRequest, reply: FastifyReply) => {
+    const { id } = paramsSchema.parse(req.params);
+    const user = req.auth!.user;
+    const conversation = owned(id, user.id);
+    const body = messageSchema.parse(req.body ?? {});
+
+    if (activeStreams.has(id)) throw new HttpError(409, 'Ya hay una respuesta en curso');
+    if (!body.regenerate && !body.content?.trim()) {
+      throw badRequest('El mensaje está vacío');
+    }
+
+    const models = await listModels().catch(() => null);
+    if (!models) throw new HttpError(503, 'Ollama no está disponible');
+    const modelInfo = models.find((m) => m.name === conversation.model);
+    if (!modelInfo) throw badRequest(`El modelo ${conversation.model} no está instalado`);
+
+    let userMessage: store.Message | null = null;
+    let title = conversation.title;
+
+    if (body.regenerate) {
+      store.deleteLastAssistant(id);
+      if (!store.hasUserMessages(id)) throw badRequest('No hay nada que regenerar');
+    } else {
+      userMessage = store.addMessage({
+        conversationId: id,
+        role: 'user',
+        content: body.content!.trim(),
+      });
+      if (!title) {
+        title = deriveTitle(body.content!);
+        store.updateConversation(id, user.id, { title });
+      }
+    }
+
+    const payloadMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = store
+      .listMessages(id)
+      .filter((m) => m.content.trim().length > 0)
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    const lastContent = payloadMessages[payloadMessages.length - 1]?.content ?? '';
+    if (Math.ceil(lastContent.length / CHARS_PER_TOKEN) > Math.floor(conversation.numCtx * 0.9)) {
+      throw badRequest('El mensaje es demasiado largo para la ventana de contexto del modelo');
+    }
+
+    const context = fitToContext(payloadMessages, conversation.numCtx);
+    if (conversation.systemPrompt.trim()) {
+      context.unshift({ role: 'system', content: conversation.systemPrompt.trim() });
+    }
+
+    sseHeaders(reply);
+    const raw = reply.raw;
+    const send = makeSender(raw);
+
+    send('meta', { conversationId: id, userMessage, title });
+
+    const controller = new AbortController();
+    const onClose = () => controller.abort();
+    raw.on('close', onClose);
+
+    const timeout = setTimeout(() => controller.abort(), config.streamTimeoutMs);
+
+    activeStreams.add(id);
+
+    let content = '';
+    let thinking = '';
+    let stats: Record<string, unknown> | null = null;
+    let finished = false;
+    let failure: string | null = null;
+
+    try {
+      const stream = chatStream(
+        {
+          model: conversation.model,
+          messages: context,
+          stream: true,
+          ...(modelInfo.capabilities.includes('thinking') ? { think: true } : {}),
+          options: { temperature: conversation.temperature, num_ctx: conversation.numCtx },
+        },
+        controller.signal
+      );
+
+      for await (const chunk of stream) {
+        if (chunk.error) throw new Error(chunk.error);
+
+        if (chunk.message?.thinking) {
+          thinking += chunk.message.thinking;
+          send('thinking', { text: chunk.message.thinking });
+        }
+        if (chunk.message?.content) {
+          content += chunk.message.content;
+          send('token', { text: chunk.message.content });
+        }
+        if (chunk.done) {
+          stats = pickStats(chunk);
+          finished = true;
+          break;
+        }
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        failure = err instanceof Error ? err.message : 'Error desconocido al hablar con Ollama';
+        send('error', { message: failure });
+      }
+    } finally {
+      clearTimeout(timeout);
+      raw.off('close', onClose);
+      activeStreams.delete(id);
+    }
+
+    if (content.trim() || thinking.trim()) {
+      const assistant = store.addMessage({
+        conversationId: id,
+        role: 'assistant',
+        content: content.trim(),
+        thinking: thinking.trim(),
+        model: conversation.model,
+        stats,
+        stopped: !finished,
+      });
+      send('done', {
+        message: assistant,
+        stats,
+        stopped: !finished,
+        title,
+        failed: failure,
+      });
+    } else {
+      send('done', { message: null, stats, stopped: !finished, title, failed: failure });
+    }
+
+    if (!raw.writableEnded) raw.end();
+    return reply;
+  });
+}
