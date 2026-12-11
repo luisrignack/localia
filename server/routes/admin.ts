@@ -4,6 +4,7 @@ import { hashPassword } from '../auth.ts';
 import { requireAdmin } from '../security.ts';
 import * as store from '../store.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
+import { removeDocumentFiles } from '../documents/store.ts';
 
 const usernameSchema = z
   .string()
@@ -66,7 +67,9 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
       throw badRequest('Debe existir al menos un administrador');
     }
 
+    const documents = store.listDocumentsForUser(id);
     store.deleteUser(id);
+    removeDocumentFiles(documents);
     reply.code(204);
   });
 }

@@ -7,7 +7,7 @@ import { downloadUrl } from '../lib/format.ts';
 import { useToast } from '../lib/toast.tsx';
 import Sidebar from '../components/Sidebar.tsx';
 import TopBar from '../components/TopBar.tsx';
-import Composer from '../components/Composer.tsx';
+import Composer, { type DocumentMode } from '../components/Composer.tsx';
 import { AssistantMessageItem, LiveAssistantMessage, UserMessageItem } from '../components/Message.tsx';
 import SettingsDialog from '../components/SettingsDialog.tsx';
 import UsersDialog from '../components/UsersDialog.tsx';
@@ -35,6 +35,7 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
   const [model, setModel] = useState(() => localStorage.getItem('localia.model') ?? '');
   const [search, setSearch] = useState('');
   const [input, setInput] = useState('');
+  const [documentMode, setDocumentMode] = useState<DocumentMode>(null);
   const [live, setLive] = useState<LiveChunk | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -156,7 +157,10 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
 
   /* ---------------------------- envío ---------------------------- */
 
-  const runStream = async (conversationId: string, body: { content?: string; regenerate?: boolean }) => {
+  const runStream = async (
+    conversationId: string,
+    body: { content?: string; regenerate?: boolean; document?: 'docx' | 'pptx' }
+  ) => {
     const controller = new AbortController();
     abortRef.current = controller;
     setStreaming(true);
@@ -203,7 +207,9 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
             setLive(null);
             setMessages((current) => {
               const cleaned = current.filter((message) => !message.id.startsWith('temp-'));
-              return done.message ? [...cleaned, done.message] : cleaned;
+              return done.message
+                ? [...cleaned, { ...done.message, document: done.document ?? null }]
+                : cleaned;
             });
             if (done.title) {
               setConversation((current) =>
@@ -211,6 +217,7 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
               );
             }
             if (done.failed && !sawError) push(done.failed, 'error');
+            if (done.documentError) push(done.documentError, 'error');
             void refreshConversations(search);
           },
           onError: (message) => {
@@ -249,7 +256,9 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
       return;
     }
 
+    const requestedDocument = documentMode ?? undefined;
     setInput('');
+    setDocumentMode(null);
 
     let target = conversation;
     if (!target) {
@@ -262,6 +271,7 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
       } catch (err) {
         push(err instanceof ApiError ? err.message : 'No se pudo crear la conversación', 'error');
         setInput(text);
+        setDocumentMode(requestedDocument ?? null);
         return;
       }
     }
@@ -280,19 +290,21 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
     setMessages((current) => [...current, temp]);
     pinnedRef.current = true;
 
-    await runStream(target.id, { content: text });
+    await runStream(target.id, { content: text, document: requestedDocument });
   };
 
   const regenerate = async () => {
     if (!conversation || streaming) return;
 
-    const lastIndex = [...messages].reverse().findIndex((message) => message.role === 'assistant');
-    if (lastIndex !== -1) {
-      const index = messages.length - 1 - lastIndex;
-      setMessages((current) => current.filter((_, i) => i !== index));
+    const lastAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
+    if (lastAssistant) {
+      setMessages((current) => current.filter((message) => message.id !== lastAssistant.id));
     }
     pinnedRef.current = true;
-    await runStream(conversation.id, { regenerate: true });
+    await runStream(conversation.id, {
+      regenerate: true,
+      document: lastAssistant?.document?.kind,
+    });
   };
 
   const stop = () => {
@@ -512,6 +524,8 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
           disabled={!online && models.length === 0}
           placeholder={`Pregunta a ${activeModelName}…`}
           hint={online ? undefined : 'Ollama no responde. Comprueba que esté en marcha.'}
+          documentMode={documentMode}
+          onDocumentModeChange={setDocumentMode}
         />
       </div>
 

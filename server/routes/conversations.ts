@@ -5,6 +5,10 @@ import { authenticate } from '../security.ts';
 import * as store from '../store.ts';
 import { badRequest, notFound, HttpError } from '../errors.ts';
 import { chatStream, isAllowedModel, listModels, unloadModel, type ChatChunk } from '../ollama.ts';
+import { detectDocumentKind, documentInstruction, type DocumentKind } from '../documents/kind.ts';
+import { buildDocx, docxTitle } from '../documents/docx.ts';
+import { buildPptx, pptxTitle } from '../documents/pptx.ts';
+import { removeDocumentFiles, saveDocument, toClientDocument } from '../documents/store.ts';
 
 const idSchema = z.string().min(8).max(64);
 
@@ -29,6 +33,7 @@ const updateSchema = z.object({
 const messageSchema = z.object({
   content: z.string().max(100_000).optional(),
   regenerate: z.boolean().optional(),
+  document: z.enum(['docx', 'pptx']).optional(),
 });
 
 const activeStreams = new Set<string>();
@@ -147,7 +152,15 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
   app.get('/api/conversations/:id', { preHandler: authenticate }, async (req) => {
     const { id } = paramsSchema.parse(req.params);
     const conversation = owned(id, req.auth!.user.id);
-    return { conversation, messages: store.listMessages(id) };
+    const documents = new Map(
+      store.listDocuments(id).map((document) => [document.messageId, toClientDocument(document)])
+    );
+    return {
+      conversation,
+      messages: store
+        .listMessages(id)
+        .map((message) => ({ ...message, document: documents.get(message.id) ?? null })),
+    };
   });
 
   app.patch('/api/conversations/:id', { preHandler: authenticate }, async (req) => {
@@ -176,7 +189,9 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
   app.delete('/api/conversations/:id', { preHandler: authenticate }, async (req, reply) => {
     const { id } = paramsSchema.parse(req.params);
     if (activeStreams.has(id)) throw new HttpError(409, 'Hay una respuesta en curso');
+    const documents = store.listDocuments(id);
     if (!store.deleteConversation(id, req.auth!.user.id)) throw notFound('Conversación no encontrada');
+    removeDocumentFiles(documents);
     reply.code(204);
   });
 
@@ -236,9 +251,21 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
     let userMessage: store.Message | null = null;
     let title = conversation.title;
 
+    // Si la petición pide un documento, la respuesta se convierte en .docx/.pptx.
+    const docKind: DocumentKind | null =
+      body.document ??
+      detectDocumentKind(
+        body.regenerate
+          ? ([...store.listMessages(id)].reverse().find((m) => m.role === 'user')?.content ?? '')
+          : body.content ?? ''
+      );
+
     if (body.regenerate) {
+      const previous = store.getLastAssistant(id);
+      const removed = previous ? store.listDocumentsForMessage(previous.id) : [];
       store.deleteLastAssistant(id);
       if (!store.hasUserMessages(id)) throw badRequest('No hay nada que regenerar');
+      removeDocumentFiles(removed);
     } else {
       userMessage = store.addMessage({
         conversationId: id,
@@ -261,16 +288,23 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
       throw badRequest('El mensaje es demasiado largo para la ventana de contexto del modelo');
     }
 
+    const systemPrompt = [
+      conversation.systemPrompt.trim(),
+      docKind ? documentInstruction(docKind) : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
     const context = fitToContext(payloadMessages, conversation.numCtx);
-    if (conversation.systemPrompt.trim()) {
-      context.unshift({ role: 'system', content: conversation.systemPrompt.trim() });
+    if (systemPrompt) {
+      context.unshift({ role: 'system', content: systemPrompt });
     }
 
     sseHeaders(reply);
     const raw = reply.raw;
     const send = makeSender(raw);
 
-    send('meta', { conversationId: id, userMessage, title });
+    send('meta', { conversationId: id, userMessage, title, documentKind: docKind });
 
     const controller = new AbortController();
     const onClose = () => controller.abort();
@@ -328,8 +362,9 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
       modelFinished(conversation.model);
     }
 
+    let assistant: store.Message | null = null;
     if (content.trim() || thinking.trim()) {
-      const assistant = store.addMessage({
+      assistant = store.addMessage({
         conversationId: id,
         role: 'assistant',
         content: content.trim(),
@@ -338,16 +373,55 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
         stats,
         stopped: !finished,
       });
-      send('done', {
-        message: assistant,
-        stats,
-        stopped: !finished,
-        title,
-        failed: failure,
-      });
-    } else {
-      send('done', { message: null, stats, stopped: !finished, title, failed: failure });
     }
+
+    let document: Awaited<ReturnType<typeof saveDocument>> | null = null;
+    let documentError: string | null = null;
+
+    if (assistant && docKind && finished && content.trim()) {
+      try {
+        const fallbackTitle = title || conversation.title || 'Documento';
+        const docTitle =
+          docKind === 'docx'
+            ? docxTitle(content.trim(), fallbackTitle)
+            : pptxTitle(content.trim(), title || conversation.title || 'Presentación');
+
+        const buffer =
+          docKind === 'docx'
+            ? await buildDocx({
+                markdown: content.trim(),
+                title: docTitle,
+                model: conversation.model,
+              })
+            : await buildPptx({
+                markdown: content.trim(),
+                title: docTitle,
+                model: conversation.model,
+              });
+
+        document = saveDocument({
+          userId: user.id,
+          conversationId: id,
+          messageId: assistant.id,
+          kind: docKind,
+          buffer,
+          title: docTitle,
+        });
+      } catch (err) {
+        documentError = 'No se pudo generar el documento. El texto de la respuesta sí se guardó.';
+        req.log.error({ err }, 'document generation failed');
+      }
+    }
+
+    send('done', {
+      message: assistant,
+      stats,
+      stopped: !finished,
+      title,
+      failed: failure,
+      document,
+      documentError,
+    });
 
     if (!raw.writableEnded) raw.end();
     return reply;

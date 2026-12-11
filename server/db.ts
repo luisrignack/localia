@@ -65,6 +65,21 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at DESC);
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+
+  CREATE TABLE IF NOT EXISTS documents (
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id      TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    kind            TEXT NOT NULL CHECK (kind IN ('docx','pptx')),
+    filename        TEXT NOT NULL,
+    bytes           INTEGER NOT NULL,
+    created_at      TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_documents_conv ON documents(conversation_id);
+  CREATE INDEX IF NOT EXISTS idx_documents_msg ON documents(message_id);
+  CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
 `);
 
 export const nowIso = (): string => new Date().toISOString();

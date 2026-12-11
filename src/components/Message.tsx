@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Check, Copy, RotateCcw, Square } from 'lucide-react';
-import type { Message } from '../lib/types.ts';
+import { Check, Copy, Download, FileText, Presentation, RotateCcw, Square } from 'lucide-react';
+import type { DocumentMeta, Message } from '../lib/types.ts';
 import { copyText } from '../lib/utils.ts';
-import { formatClock, tokensPerSecond } from '../lib/format.ts';
+import { formatBytes, formatClock, tokensPerSecond } from '../lib/format.ts';
 import { useToast } from '../lib/toast.tsx';
 import Markdown from './Markdown.tsx';
 import Thinking from './Thinking.tsx';
@@ -47,6 +47,42 @@ function CopyButton({ text, label = 'Copiar' }: { text: string; label?: string }
   );
 }
 
+function DocumentCard({ document }: { document: DocumentMeta }) {
+  const isWord = document.kind === 'docx';
+  const label = isWord ? 'Documento de Word' : 'Presentación de PowerPoint';
+
+  return (
+    <div className="mt-3 flex items-center gap-3 rounded-xl border border-line bg-surface p-3">
+      <span
+        className={
+          isWord
+            ? 'grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[#2B579A]/10 text-[#2B579A]'
+            : 'grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-[#C43E1C]/10 text-[#C43E1C]'
+        }
+        aria-hidden="true"
+      >
+        {isWord ? <FileText size={20} /> : <Presentation size={20} />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-[13px] font-medium text-ink" title={document.filename}>
+          {document.filename}
+        </p>
+        <p className="text-[11.5px] text-faint">
+          {label} · {formatBytes(document.bytes)}
+        </p>
+      </div>
+      <a
+        href={document.url}
+        download={document.filename}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-[12px] font-medium text-ink transition hover:border-line-strong hover:bg-surface-2"
+      >
+        <Download size={13} />
+        <span className="hidden sm:inline">Descargar</span>
+      </a>
+    </div>
+  );
+}
+
 export function UserMessageItem({ message }: { message: Message }) {
   return (
     <div className="anim-in flex justify-end py-3">
@@ -85,6 +121,7 @@ export function AssistantMessageItem({ message, isLast, onRegenerate, busy }: As
       <div className="pl-[34px]">
         {message.thinking.trim() && <Thinking text={message.thinking} streaming={false} />}
         <Markdown content={message.content} />
+        {message.document && <DocumentCard document={message.document} />}
 
         <div className="mt-1.5 flex items-center gap-1 text-muted">
           <CopyButton text={message.content} />

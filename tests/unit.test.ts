@@ -13,6 +13,10 @@ process.env.LOG_LEVEL = 'silent';
 const { hashPassword, verifyPassword } = await import('../server/auth.ts');
 const { fitToContext } = await import('../server/routes/conversations.ts');
 const { db } = await import('../server/db.ts');
+const { detectDocumentKind, safeFilename } = await import('../server/documents/kind.ts');
+const { parseMarkdown, extractTitle } = await import('../server/documents/parse.ts');
+const { buildDocx } = await import('../server/documents/docx.ts');
+const { buildPptx } = await import('../server/documents/pptx.ts');
 
 after(() => {
   db.close();
@@ -62,4 +66,90 @@ test('fitToContext no toca un historial que cabe', () => {
 test('fitToContext siempre conserva al menos un mensaje', () => {
   const huge = [{ role: 'user', content: 'x'.repeat(500_000) }];
   assert.deepEqual(fitToContext(huge, 2048), huge);
+});
+
+test('detecta peticiones de Word y PowerPoint en lenguaje natural', () => {
+  assert.equal(detectDocumentKind('Genera un informe en Word sobre el cambio climático'), 'docx');
+  assert.equal(detectDocumentKind('Prepara una presentación de PowerPoint sobre IA'), 'pptx');
+  assert.equal(detectDocumentKind('Hazme un documento en formato .docx'), 'docx');
+  assert.equal(detectDocumentKind('Necesito diapositivas para la reunión'), 'pptx');
+  assert.equal(detectDocumentKind('Crea un documento sobre PowerPoint'), 'docx');
+  assert.equal(detectDocumentKind('Explícame qué es REST'), null);
+  assert.equal(detectDocumentKind('Quiero cambiar de word processor'), null);
+  assert.equal(detectDocumentKind('/word informe'), 'docx');
+  assert.equal(detectDocumentKind('/pptx resumen'), 'pptx');
+});
+
+test('los nombres de archivo son seguros y legibles', () => {
+  assert.equal(safeFilename('Informe de situación: España 2026', 'docx'), 'informe-de-situacion-espana-2026.docx');
+  assert.equal(safeFilename('***', 'pptx'), 'documento.pptx');
+});
+
+test('parseMarkdown extrae encabezados, listas, tablas y estilos', () => {
+  const blocks = parseMarkdown(
+    '# Título\n\nTexto **negrita** y *cursiva*.\n\n- uno\n- dos\n\n| A | B |\n|---|---|\n| 1 | 2 |'
+  );
+  assert.deepEqual(
+    blocks.map((block) => block.type),
+    ['heading', 'paragraph', 'list', 'table']
+  );
+
+  const paragraph = blocks[1];
+  assert.equal(paragraph.type, 'paragraph');
+  if (paragraph.type === 'paragraph') {
+    assert.equal(paragraph.text, 'Texto negrita y cursiva.');
+    assert.ok(paragraph.runs.some((run) => run.bold && run.text === 'negrita'));
+    assert.ok(paragraph.runs.some((run) => run.italic && run.text === 'cursiva'));
+  }
+
+  const list = blocks[2];
+  assert.equal(list.type, 'list');
+  if (list.type === 'list') assert.equal(list.items.length, 2);
+
+  const table = blocks[3];
+  assert.equal(table.type, 'table');
+  if (table.type === 'table') {
+    assert.deepEqual(table.headerText, ['A', 'B']);
+    assert.deepEqual(table.rowText, [['1', '2']]);
+  }
+});
+
+test('extractTitle quita el título del cuerpo y usa un respaldo si no hay encabezados', () => {
+  const withTitle = extractTitle(parseMarkdown('# Mi título\n\n## Sección\n\nHola'), 'Respaldo');
+  assert.equal(withTitle.title, 'Mi título');
+  assert.equal(withTitle.blocks.some((block) => block.type === 'heading' && block.depth === 1), false);
+
+  const withoutTitle = extractTitle(parseMarkdown('Solo texto'), 'Respaldo');
+  assert.equal(withoutTitle.title, 'Respaldo');
+});
+
+test('genera archivos .docx y .pptx válidos', async () => {
+  const markdown = [
+    '# Informe de prueba',
+    '',
+    '## Introducción',
+    '',
+    'Un párrafo con **negrita**.',
+    '',
+    '- Primer punto',
+    '- Segundo punto',
+    '',
+    '| Métrica | Valor |',
+    '|---|---|',
+    '| Tokens | 42 |',
+    '',
+    '## Conclusiones',
+    '',
+    'Todo correcto.',
+  ].join('\n');
+
+  const docx = await buildDocx({ markdown, title: 'Informe de prueba', model: 'gemma4:e4b-it-qat' });
+  assert.ok(Buffer.isBuffer(docx));
+  assert.deepEqual([...docx.subarray(0, 2)], [0x50, 0x4b]);
+  assert.ok(docx.length > 2000);
+
+  const pptx = await buildPptx({ markdown, title: 'Informe de prueba', model: 'gemma4:e4b-it-qat' });
+  assert.ok(Buffer.isBuffer(pptx));
+  assert.deepEqual([...pptx.subarray(0, 2)], [0x50, 0x4b]);
+  assert.ok(pptx.length > 2000);
 });

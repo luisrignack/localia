@@ -12,6 +12,7 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), pensada para ejecut
 - **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos, cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general.
 - **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, solo `gemma4*`). Al cambiar de modelo, el anterior se descarga de memoria si no hay generaciones en curso.
 - **Exportación** de conversaciones a Markdown o JSON.
+- **Documentos descargables**: pide un informe o una presentación en lenguaje natural o usa los botones **Word** / **PowerPoint** del compositor. La respuesta se convierte en un `.docx` o `.pptx` profesional (portada, secciones, listas, tablas y numeración) y queda disponible en el historial para descargarla cuando quieras.
 - **Interfaz responsive** con tema claro/oscuro y sin dependencias nativas.
 
 ## Requisitos
@@ -87,13 +88,14 @@ Certificados locales con `mkcert` o Let's Encrypt (si el dominio resuelve en tu 
 
 ## Datos y copias de seguridad
 
-Todo vive en `DATA_DIR/localia.db` (más `-wal` y `-shm` mientras el proceso está activo). Para una copia consistente:
+Todo vive en `DATA_DIR/localia.db` (más `-wal` y `-shm` mientras el proceso está activo) y los documentos generados en `DATA_DIR/documents/`. Para una copia consistente:
 
 ```bash
 sqlite3 data/localia.db ".backup 'localia-$(date +%F).db'"
+cp -a data/documents "documentos-$(date +%F)"
 ```
 
-O detén el servicio y copia el archivo. El borrado de un usuario elimina en cascada sus sesiones, conversaciones y mensajes.
+O detén el servicio y copia `DATA_DIR` completo. El borrado de un usuario o de una conversación elimina en cascada sus mensajes y también los archivos de sus documentos.
 
 ## Docker
 
@@ -129,7 +131,7 @@ npm run typecheck
 npm test
 ```
 
-Las pruebas cubren el flujo completo (alta de administrador, sesión, CSRF, permisos por usuario, historial, exportación, límites de login) y funciones unitarias de contraseñas y recorte de contexto. Usan un directorio temporal y no necesitan Ollama.
+Las pruebas cubren el flujo completo (alta de administrador, sesión, CSRF, permisos por usuario, historial, exportación, descarga de documentos, límites de login) y funciones unitarias de contraseñas, recorte de contexto, detección de documentos y generación real de `.docx`/`.pptx`. Usan un directorio temporal y no necesitan Ollama.
 
 ## API
 
@@ -146,17 +148,19 @@ Todas las rutas exigen sesión salvo `GET /api/status`, `GET /api/health`, `POST
 | `GET/POST` | `/api/conversations` | Lista (con `?q=`) y crea conversaciones. |
 | `GET/PATCH/DELETE` | `/api/conversations/:id` | Detalle, ajustes y borrado. |
 | `GET` | `/api/conversations/:id/export?format=md\|json` | Exportación. |
-| `POST` | `/api/conversations/:id/messages` | Envía un mensaje o `{ "regenerate": true }` y devuelve SSE. |
+| `POST` | `/api/conversations/:id/messages` | Envía un mensaje o `{ "regenerate": true }` y devuelve SSE. Acepta `document: "docx" \| "pptx"`. |
+| `GET` | `/api/documents/:id` | Descarga autenticada de un documento generado (solo su propietario). |
 | `GET/POST` | `/api/admin/users` | Lista y crea usuarios (admin). |
 | `POST` | `/api/admin/users/:id/password` | Restablece una contraseña (admin). |
 | `DELETE` | `/api/admin/users/:id` | Elimina una cuenta (admin). |
 
-Eventos SSE: `meta`, `thinking`, `token`, `done` y `error`.
+Eventos SSE: `meta`, `thinking`, `token`, `done` y `error`. El evento `done` incluye `document` con los metadatos del archivo generado y `documentError` si la conversión falló.
 
 ## Estructura
 
 ```
 server/            Fastify: configuración, SQLite, auth, rutas y cliente de Ollama
+  documents/       Conversión de Markdown a .docx/.pptx y almacenamiento de archivos
 src/               React 19 + Vite + Tailwind 4
   components/      Sidebar, mensajes, Markdown/Shiki, diálogos
   pages/           Login y chat

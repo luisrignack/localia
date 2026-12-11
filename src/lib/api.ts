@@ -1,5 +1,6 @@
 import type {
   Conversation,
+  DocumentMeta,
   Message,
   ModelsResponse,
   StatusResponse,
@@ -146,7 +147,12 @@ export const api = {
 /* ------------------------------------------------------------------ */
 
 export interface StreamHandlers {
-  onMeta?: (data: { conversationId: string; userMessage: Message | null; title: string }) => void;
+  onMeta?: (data: {
+    conversationId: string;
+    userMessage: Message | null;
+    title: string;
+    documentKind?: 'docx' | 'pptx' | null;
+  }) => void;
   onThinking?: (text: string) => void;
   onToken?: (text: string) => void;
   onDone?: (data: {
@@ -155,13 +161,15 @@ export interface StreamHandlers {
     stopped: boolean;
     title: string;
     failed?: string | null;
+    document?: DocumentMeta | null;
+    documentError?: string | null;
   }) => void;
   onError?: (message: string) => void;
 }
 
 export async function streamMessage(
   conversationId: string,
-  body: { content?: string; regenerate?: boolean },
+  body: { content?: string; regenerate?: boolean; document?: 'docx' | 'pptx' },
   handlers: StreamHandlers,
   signal: AbortSignal
 ): Promise<void> {

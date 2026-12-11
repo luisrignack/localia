@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -13,6 +13,7 @@ process.env.NODE_ENV = 'test';
 const { buildApp } = await import('../server/app.ts');
 const { db } = await import('../server/db.ts');
 const store = await import('../server/store.ts');
+const { saveDocument, documentPath } = await import('../server/documents/store.ts');
 
 const app = await buildApp();
 
@@ -115,6 +116,43 @@ test('flujo completo de autenticación, permisos e historial', async () => {
 
   store.addMessage({ conversationId: conversation.id, role: 'user', content: 'Háblame de la sucesión de Fibonacci' });
 
+  const adminId = json(setup).user.id;
+  const assistantMessage = store.addMessage({
+    conversationId: conversation.id,
+    role: 'assistant',
+    content: 'La sucesión de Fibonacci empieza por 0, 1, 1, 2, 3…',
+    model: conversation.model,
+  });
+  const savedDocument = saveDocument({
+    userId: adminId,
+    conversationId: conversation.id,
+    messageId: assistantMessage.id,
+    kind: 'docx',
+    buffer: Buffer.from('contenido-de-prueba'),
+    title: 'Sucesión de Fibonacci',
+  });
+  assert.ok(existsSync(documentPath(savedDocument.id, 'docx')));
+
+  const download = await app.inject({
+    method: 'GET',
+    url: savedDocument.url,
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(download.statusCode, 200);
+  assert.match(download.headers['content-type'] as string, /wordprocessingml/);
+  assert.match(download.headers['content-disposition'] as string, /attachment; filename="sucesion-de-fibonacci.docx"/);
+  assert.equal(download.rawPayload.length, savedDocument.bytes);
+
+  const withDocument = await app.inject({
+    method: 'GET',
+    url: `/api/conversations/${conversation.id}`,
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(withDocument.statusCode, 200);
+  const attached = json(withDocument).messages.find((message: any) => message.id === assistantMessage.id);
+  assert.equal(attached.document.id, savedDocument.id);
+  assert.equal(attached.document.kind, 'docx');
+
   const search = await app.inject({
     method: 'GET',
     url: '/api/conversations?q=Fibonacci',
@@ -178,6 +216,13 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   });
   assert.equal(foreign.statusCode, 404);
 
+  const foreignDocument = await app.inject({
+    method: 'GET',
+    url: savedDocument.url,
+    headers: { cookie: bobCookies },
+  });
+  assert.equal(foreignDocument.statusCode, 404);
+
   const users = await app.inject({ method: 'GET', url: '/api/admin/users', headers: { cookie: adminCookies } });
   assert.equal(users.statusCode, 200);
   assert.equal(json(users).users.length, 2);
@@ -199,6 +244,14 @@ test('flujo completo de autenticación, permisos e historial', async () => {
     headers: adminHeaders,
   });
   assert.equal(remove.statusCode, 204);
+  assert.equal(existsSync(documentPath(savedDocument.id, 'docx')), false);
+
+  const goneDocument = await app.inject({
+    method: 'GET',
+    url: savedDocument.url,
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(goneDocument.statusCode, 404);
 
   const gone = await app.inject({
     method: 'GET',

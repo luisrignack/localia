@@ -13,6 +13,7 @@ import authRoutes from './routes/auth.ts';
 import modelRoutes from './routes/models.ts';
 import conversationRoutes from './routes/conversations.ts';
 import adminRoutes from './routes/admin.ts';
+import documentRoutes from './routes/documents.ts';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -112,6 +113,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(modelRoutes);
   await app.register(conversationRoutes);
   await app.register(adminRoutes);
+  await app.register(documentRoutes);
 
   return app;
 }

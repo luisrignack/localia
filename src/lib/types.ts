@@ -33,6 +33,16 @@ export interface MessageStats {
   evalDuration?: number | null;
 }
 
+export interface DocumentMeta {
+  id: string;
+  kind: 'docx' | 'pptx';
+  filename: string;
+  bytes: number;
+  createdAt: string;
+  messageId: string;
+  url: string;
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
@@ -43,6 +53,7 @@ export interface Message {
   stopped: boolean;
   createdAt: string;
   seq: number;
+  document?: DocumentMeta | null;
 }
 
 export interface ModelInfo {
