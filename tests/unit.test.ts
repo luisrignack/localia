@@ -17,6 +17,7 @@ const { detectDocumentKind, safeFilename } = await import('../server/documents/k
 const { parseMarkdown, extractTitle } = await import('../server/documents/parse.ts');
 const { buildDocx } = await import('../server/documents/docx.ts');
 const { buildPptx } = await import('../server/documents/pptx.ts');
+const { buildShareMailto } = await import('../src/lib/share.ts');
 
 after(() => {
   db.close();
@@ -152,4 +153,22 @@ test('genera archivos .docx y .pptx válidos', async () => {
   assert.ok(Buffer.isBuffer(pptx));
   assert.deepEqual([...pptx.subarray(0, 2)], [0x50, 0x4b]);
   assert.ok(pptx.length > 2000);
+});
+
+test('el correo compartido incluye un enlace HTML y un texto plano de respaldo', () => {
+  const url = 'https://local.example/s/token-1234567890';
+  const mailto = buildShareMailto({ title: 'Prueba <b>', url });
+  assert.ok(mailto.startsWith('mailto:?subject='));
+
+  const params = new URL(mailto).searchParams;
+  assert.equal(params.get('subject'), 'Conversación compartida: Prueba <b>');
+  assert.match(params.get('body') ?? '', /https:\/\/local\.example\/s\/token-1234567890/);
+  assert.match(params.get('body') ?? '', /El enlace es público y de solo lectura\./);
+
+  const html = params.get('html-body') ?? '';
+  assert.match(
+    html,
+    /<a href="https:\/\/local\.example\/s\/token-1234567890">Abrir la conversación en el navegador<\/a>/
+  );
+  assert.match(html, /Prueba &lt;b&gt;/);
 });

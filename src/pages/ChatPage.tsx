@@ -4,6 +4,7 @@ import { Sparkles } from 'lucide-react';
 import type { Conversation, LiveChunk, Message, ModelInfo, User } from '../lib/types.ts';
 import { api, ApiError, streamMessage } from '../lib/api.ts';
 import { downloadUrl, conversationLabel } from '../lib/format.ts';
+import { buildShareMailto } from '../lib/share.ts';
 import { useToast } from '../lib/toast.tsx';
 import Sidebar from '../components/Sidebar.tsx';
 import TopBar from '../components/TopBar.tsx';
@@ -411,19 +412,7 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
       const url = `${window.location.origin}/s/${data.token}`;
       if (navigator.clipboard) void navigator.clipboard.writeText(url).catch(() => {});
 
-      const subject = `Conversación compartida: ${title}`;
-      const body = [
-        'Hola,',
-        '',
-        `Te comparto esta conversación de IA Local: «${title}».`,
-        '',
-        url,
-        '',
-        'El enlace es público y de solo lectura.',
-      ].join('\r\n');
-      window.location.assign(
-        `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-      );
+      window.location.assign(buildShareMailto({ title, url }));
       push('Enlace público creado. Abriendo tu cliente de correo…', 'success');
     } catch (err) {
       push(err instanceof ApiError ? err.message : 'No se pudo compartir', 'error');
