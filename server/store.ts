@@ -29,6 +29,7 @@ export interface Conversation {
   temperature: number;
   numCtx: number;
   pinned: boolean;
+  shareToken: string | null;
   createdAt: string;
   updatedAt: string;
   preview?: string;
@@ -183,6 +184,7 @@ const mapConversation = (row: Record<string, unknown>): Conversation => ({
   temperature: Number(row.temperature ?? 0.8),
   numCtx: Number(row.num_ctx ?? 8192),
   pinned: Boolean(row.pinned),
+  shareToken: row.share_token ? String(row.share_token) : null,
   createdAt: String(row.created_at),
   updatedAt: String(row.updated_at),
   preview: row.preview === undefined || row.preview === null ? undefined : String(row.preview),
@@ -293,6 +295,28 @@ export function touchConversation(id: string): void {
 export function deleteConversation(id: string, userId: string): boolean {
   const info = db.prepare('DELETE FROM conversations WHERE id = ? AND user_id = ?').run(id, userId);
   return Number(info.changes) > 0;
+}
+
+/** Crea, reemplaza o revoca el token del enlace público. */
+export function setConversationShareToken(
+  id: string,
+  userId: string,
+  token: string | null
+): Conversation | null {
+  const info = db
+    .prepare('UPDATE conversations SET share_token = ? WHERE id = ? AND user_id = ?')
+    .run(token, id, userId);
+  if (Number(info.changes) === 0) return null;
+  return getConversation(id, userId);
+}
+
+/** Búsqueda pública por token; no filtra por usuario porque el token es la credencial. */
+export function getConversationByShareToken(token: string): Conversation | null {
+  if (!token) return null;
+  const row = db.prepare('SELECT * FROM conversations WHERE share_token = ?').get(token) as
+    | Record<string, unknown>
+    | undefined;
+  return row ? mapConversation(row) : null;
 }
 
 /* ------------------------------------------------------------------ */

@@ -17,6 +17,7 @@ export interface Conversation {
   temperature: number;
   numCtx: number;
   pinned: boolean;
+  shareToken: string | null;
   createdAt: string;
   updatedAt: string;
   preview?: string;

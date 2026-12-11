@@ -82,6 +82,13 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
 `);
 
+// Migración: enlaces públicos para compartir conversaciones.
+const conversationColumns = db.prepare('PRAGMA table_info(conversations)').all() as Array<{ name: string }>;
+if (!conversationColumns.some((column) => column.name === 'share_token')) {
+  db.exec('ALTER TABLE conversations ADD COLUMN share_token TEXT');
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_share ON conversations(share_token);');
+
 export const nowIso = (): string => new Date().toISOString();
 export const uid = (): string => randomUUID();
 

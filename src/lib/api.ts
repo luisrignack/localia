@@ -105,6 +105,25 @@ export const api = {
   conversation: (id: string, signal?: AbortSignal) =>
     request<{ conversation: Conversation; messages: Message[] }>(`/api/conversations/${id}`, { signal }),
 
+  sharedConversation: (token: string, signal?: AbortSignal) =>
+    request<{
+      conversation: {
+        title: string;
+        model: string;
+        createdAt: string;
+        updatedAt: string;
+      };
+      messages: Message[];
+    }>(`/api/shared/${encodeURIComponent(token)}`, { signal }),
+
+  shareConversation: (id: string) =>
+    request<{ token: string; conversation: Conversation }>(`/api/conversations/${id}/share`, {
+      method: 'POST',
+    }),
+
+  unshareConversation: (id: string) =>
+    request<{ conversation: Conversation }>(`/api/conversations/${id}/share`, { method: 'DELETE' }),
+
   convertMessageDocument: (conversationId: string, messageId: string, kind: 'docx' | 'pptx') =>
     request<{ document: DocumentMeta; created: boolean }>(
       `/api/conversations/${conversationId}/messages/${messageId}/document`,

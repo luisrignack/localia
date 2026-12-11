@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { config } from '../config.ts';
 import { authenticate } from '../security.ts';
@@ -236,11 +237,67 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
 
   app.delete('/api/conversations/:id', { preHandler: authenticate }, async (req, reply) => {
     const { id } = paramsSchema.parse(req.params);
+    owned(id, req.auth!.user.id);
     if (activeStreams.has(id)) throw new HttpError(409, 'Hay una respuesta en curso');
     const documents = store.listDocuments(id);
     if (!store.deleteConversation(id, req.auth!.user.id)) throw notFound('Conversación no encontrada');
     removeDocumentFiles(documents);
     reply.code(204);
+  });
+
+  /* ------------------------- enlaces públicos ------------------------- */
+
+  // Crea (o reutiliza) el enlace público de solo lectura.
+  app.post('/api/conversations/:id/share', { preHandler: authenticate }, async (req) => {
+    const { id } = paramsSchema.parse(req.params);
+    const conversation = owned(id, req.auth!.user.id);
+    if (conversation.shareToken) {
+      return { token: conversation.shareToken, conversation };
+    }
+    const token = randomBytes(24).toString('base64url');
+    const updated = store.setConversationShareToken(id, req.auth!.user.id, token);
+    if (!updated) throw notFound('Conversación no encontrada');
+    return { token, conversation: updated };
+  });
+
+  // Revoca el enlace público: las visitas posteriores reciben 404.
+  app.delete('/api/conversations/:id/share', { preHandler: authenticate }, async (req) => {
+    const { id } = paramsSchema.parse(req.params);
+    owned(id, req.auth!.user.id);
+    const conversation = store.setConversationShareToken(id, req.auth!.user.id, null);
+    if (!conversation) throw notFound('Conversación no encontrada');
+    return { conversation };
+  });
+
+  // Lectura pública del enlace compartido. Sin autenticación: el token es la credencial.
+  app.get('/api/shared/:token', async (req, reply) => {
+    const { token } = z
+      .object({ token: z.string().min(16).max(128) })
+      .parse(req.params);
+    const conversation = store.getConversationByShareToken(token);
+    if (!conversation) throw notFound('Enlace no válido o revocado');
+
+    reply.header('cache-control', 'no-store');
+    reply.header('x-robots-tag', 'noindex, nofollow');
+
+    return {
+      conversation: {
+        title: conversation.title,
+        model: conversation.model,
+        createdAt: conversation.createdAt,
+        updatedAt: conversation.updatedAt,
+      },
+      messages: store.listMessages(conversation.id).map((message) => ({
+        id: message.id,
+        role: message.role,
+        content: message.content,
+        thinking: message.thinking,
+        model: message.model,
+        stopped: message.stopped,
+        createdAt: message.createdAt,
+        seq: message.seq,
+      })),
+    };
   });
 
   app.get('/api/conversations/:id/export', { preHandler: authenticate }, async (req, reply) => {

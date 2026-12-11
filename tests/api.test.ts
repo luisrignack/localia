@@ -220,6 +220,46 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   assert.match(exportMd.headers['content-type'] as string, /text\/markdown/);
   assert.match(exportMd.body, /Fibonacci/);
 
+  /* --------------------------- enlaces públicos ------------------------- */
+
+  const share = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/share`,
+    headers: adminHeaders,
+  });
+  assert.equal(share.statusCode, 200, share.body);
+  const shareToken = json(share).token as string;
+  assert.ok(shareToken.length >= 16);
+  assert.equal(json(share).conversation.shareToken, shareToken);
+
+  // Volver a compartir reutiliza el mismo enlace.
+  const shareAgain = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/share`,
+    headers: adminHeaders,
+  });
+  assert.equal(shareAgain.statusCode, 200);
+  assert.equal(json(shareAgain).token, shareToken);
+
+  // Lectura pública sin sesión ni CSRF.
+  const publicView = await app.inject({ method: 'GET', url: `/api/shared/${shareToken}` });
+  assert.equal(publicView.statusCode, 200, publicView.body);
+  assert.equal(json(publicView).conversation.title, conversation.title);
+  assert.equal(json(publicView).messages.length, 3);
+  assert.equal(json(publicView).messages[0].content, 'Háblame de la sucesión de Fibonacci');
+  assert.equal(
+    json(publicView).messages.find((message: any) => message.id === assistantMessage.id).document,
+    undefined,
+    'el enlace público no expone documentos privados'
+  );
+  assert.equal(publicView.headers['x-robots-tag'], 'noindex, nofollow');
+
+  const invalidShare = await app.inject({
+    method: 'GET',
+    url: '/api/shared/token-invalido-1234567890',
+  });
+  assert.equal(invalidShare.statusCode, 404);
+
   const chatDown = await app.inject({
     method: 'POST',
     url: `/api/conversations/${conversation.id}/messages`,

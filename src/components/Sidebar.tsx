@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import {
   KeyRound,
+  Link2Off,
   LogOut,
   Moon,
   MoreHorizontal,
@@ -10,6 +11,7 @@ import {
   PinOff,
   Plus,
   Search,
+  Share2,
   Sun,
   Trash2,
   Users,
@@ -34,6 +36,8 @@ interface Props {
   onNew: () => void;
   onRename: (conversation: Conversation, title: string) => void;
   onTogglePin: (conversation: Conversation) => void;
+  onShare: (conversation: Conversation) => void;
+  onUnshare: (conversation: Conversation) => void;
   onDelete: (conversation: Conversation) => void;
   user: User;
   onOpenUsers: () => void;
@@ -103,6 +107,8 @@ function ConversationRow({
   onSelect,
   onRename,
   onTogglePin,
+  onShare,
+  onUnshare,
   onDelete,
 }: {
   conversation: Conversation;
@@ -110,6 +116,8 @@ function ConversationRow({
   onSelect: () => void;
   onRename: (title: string) => void;
   onTogglePin: () => void;
+  onShare: () => void;
+  onUnshare: () => void;
   onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -154,6 +162,9 @@ function ConversationRow({
           title={conversationLabel(conversation)}
         >
           {conversation.pinned && <Pin size={12} className="shrink-0 text-accent" />}
+          {conversation.shareToken && (
+            <Share2 size={11} className="shrink-0 text-accent/70" aria-hidden="true" />
+          )}
           <span className="truncate">{conversationLabel(conversation)}</span>
         </button>
       )}
@@ -166,10 +177,11 @@ function ConversationRow({
             setMenuOpen((value) => !value);
           }}
           className={cn(
-            'absolute right-1 top-1/2 -translate-y-1/2 rounded-sm p-1 text-faint transition hover:bg-surface-3 hover:text-ink',
-            menuOpen ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100'
+            'absolute right-1 top-1/2 -translate-y-1/2 rounded-sm p-1 text-faint transition hover:bg-surface-3 hover:text-ink focus-visible:bg-surface-3',
+            menuOpen && 'bg-surface-3 text-ink'
           )}
           aria-label="Opciones de la conversación"
+          aria-expanded={menuOpen}
         >
           <MoreHorizontal size={15} />
         </button>
@@ -196,6 +208,27 @@ function ConversationRow({
           >
             {conversation.pinned ? 'Quitar de fijadas' : 'Fijar arriba'}
           </MenuItem>
+          <MenuItem
+            icon={<Share2 size={14} />}
+            onClick={() => {
+              setMenuOpen(false);
+              onShare();
+            }}
+          >
+            Compartir por correo
+          </MenuItem>
+          {conversation.shareToken && (
+            <MenuItem
+              icon={<Link2Off size={14} />}
+              onClick={() => {
+                setMenuOpen(false);
+                onUnshare();
+              }}
+            >
+              Dejar de compartir
+            </MenuItem>
+          )}
+          <div className="my-1 h-px bg-line" role="separator" />
           <MenuItem
             icon={<Trash2 size={14} />}
             danger
@@ -226,6 +259,8 @@ export default function Sidebar({
   onNew,
   onRename,
   onTogglePin,
+  onShare,
+  onUnshare,
   onDelete,
   user,
   onOpenUsers,
@@ -321,6 +356,8 @@ export default function Sidebar({
                     onSelect={() => onSelect(conversation.id)}
                     onRename={(title) => onRename(conversation, title)}
                     onTogglePin={() => onTogglePin(conversation)}
+                    onShare={() => onShare(conversation)}
+                    onUnshare={() => onUnshare(conversation)}
                     onDelete={() => onDelete(conversation)}
                   />
                 ))}

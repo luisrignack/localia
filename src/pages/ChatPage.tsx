@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import type { Conversation, LiveChunk, Message, ModelInfo, User } from '../lib/types.ts';
 import { api, ApiError, streamMessage } from '../lib/api.ts';
-import { downloadUrl } from '../lib/format.ts';
+import { downloadUrl, conversationLabel } from '../lib/format.ts';
 import { useToast } from '../lib/toast.tsx';
 import Sidebar from '../components/Sidebar.tsx';
 import TopBar from '../components/TopBar.tsx';
@@ -399,6 +399,50 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
     }
   };
 
+  const share = async (target: Conversation) => {
+    try {
+      const data = await api.shareConversation(target.id);
+      setConversations((current) =>
+        current.map((item) => (item.id === target.id ? data.conversation : item))
+      );
+      if (conversation?.id === target.id) setConversation(data.conversation);
+
+      const title = conversationLabel(target).replace(/\s+/g, ' ').slice(0, 140);
+      const url = `${window.location.origin}/s/${data.token}`;
+      if (navigator.clipboard) void navigator.clipboard.writeText(url).catch(() => {});
+
+      const subject = `Conversación compartida: ${title}`;
+      const body = [
+        'Hola,',
+        '',
+        `Te comparto esta conversación de IA Local: «${title}».`,
+        '',
+        url,
+        '',
+        'El enlace es público y de solo lectura.',
+      ].join('\r\n');
+      window.location.assign(
+        `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+      );
+      push('Enlace público creado. Abriendo tu cliente de correo…', 'success');
+    } catch (err) {
+      push(err instanceof ApiError ? err.message : 'No se pudo compartir', 'error');
+    }
+  };
+
+  const unshare = async (target: Conversation) => {
+    try {
+      const data = await api.unshareConversation(target.id);
+      setConversations((current) =>
+        current.map((item) => (item.id === target.id ? data.conversation : item))
+      );
+      if (conversation?.id === target.id) setConversation(data.conversation);
+      push('Enlace público desactivado', 'success');
+    } catch (err) {
+      push(err instanceof ApiError ? err.message : 'No se pudo desactivar el enlace', 'error');
+    }
+  };
+
   const confirmDelete = async () => {
     if (!pendingDelete) return;
     const target = pendingDelete;
@@ -485,6 +529,8 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
         onNew={newChat}
         onRename={rename}
         onTogglePin={togglePin}
+        onShare={share}
+        onUnshare={unshare}
         onDelete={(target) => setPendingDelete(target)}
         user={user}
         onOpenUsers={() => setUsersOpen(true)}

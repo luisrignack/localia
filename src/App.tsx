@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, UNAUTHORIZED_EVENT } from './lib/api.ts';
 import type { User } from './lib/types.ts';
 import LoginPage from './pages/LoginPage.tsx';
 import ChatPage from './pages/ChatPage.tsx';
+import SharedPage from './pages/SharedPage.tsx';
 import { Spinner } from './components/ui.tsx';
 
 interface State {
@@ -15,6 +16,7 @@ interface State {
 }
 
 export default function App() {
+  const location = useLocation();
   const [state, setState] = useState<State>({
     loading: true,
     setup: false,
@@ -47,6 +49,16 @@ export default function App() {
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
+
+  // Los enlaces compartidos son públicos y no pasan por la pantalla de acceso.
+  if (location.pathname.startsWith('/s/')) {
+    return (
+      <Routes>
+        <Route path="/s/:token" element={<SharedPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
 
   if (state.loading) {
     return (

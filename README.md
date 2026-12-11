@@ -12,6 +12,8 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), pensada para ejecut
 - **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos, cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general.
 - **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, solo `gemma4*`). Al cambiar de modelo, el anterior se descarga de memoria si no hay generaciones en curso.
 - **Exportación** de conversaciones a Markdown o JSON.
+- **Gestión desde el historial**: menú de tres puntos en cada conversación para renombrarla, fijarla arriba, compartirla o eliminarla.
+- **Enlaces públicos de solo lectura**: cada conversación puede compartirse con un enlace revocable. «Compartir por correo» abre el cliente de correo con asunto y mensaje listos para enviar.
 - **Documentos descargables**: pide un informe o una presentación en lenguaje natural o usa los botones **Word** / **PowerPoint** del compositor. La respuesta se convierte en un `.docx` o `.pptx` profesional (portada, secciones, listas, tablas y numeración) y queda disponible en el historial para descargarla cuando quieras.
 - **Interfaz responsive** con tema claro/oscuro y sin dependencias nativas.
 
@@ -135,7 +137,7 @@ Las pruebas cubren el flujo completo (alta de administrador, sesión, CSRF, perm
 
 ## API
 
-Todas las rutas exigen sesión salvo `GET /api/status`, `GET /api/health`, `POST /api/setup` (solo la primera vez) y `POST /api/auth/login`.
+Todas las rutas exigen sesión salvo `GET /api/status`, `GET /api/health`, `POST /api/setup` (solo la primera vez), `POST /api/auth/login` y `GET /api/shared/:token` (enlace público de solo lectura).
 
 | Método | Ruta | Uso |
 | --- | --- | --- |
@@ -148,6 +150,8 @@ Todas las rutas exigen sesión salvo `GET /api/status`, `GET /api/health`, `POST
 | `GET/POST` | `/api/conversations` | Lista (con `?q=`) y crea conversaciones. |
 | `GET/PATCH/DELETE` | `/api/conversations/:id` | Detalle, ajustes y borrado. |
 | `GET` | `/api/conversations/:id/export?format=md\|json` | Exportación. |
+| `POST/DELETE` | `/api/conversations/:id/share` | Crea o revoca el enlace público de solo lectura. |
+| `GET` | `/api/shared/:token` | Lectura pública de una conversación compartida. |
 | `POST` | `/api/conversations/:id/messages` | Envía un mensaje o `{ "regenerate": true }` y devuelve SSE. Acepta `document: "docx" \| "pptx"`. |
 | `GET` | `/api/documents/:id` | Descarga autenticada de un documento generado (solo su propietario). |
 | `GET/POST` | `/api/admin/users` | Lista y crea usuarios (admin). |
