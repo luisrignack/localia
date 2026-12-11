@@ -55,10 +55,20 @@ export default function SharedPage() {
           to="/"
           className="flex items-center gap-2 rounded-sm px-1 py-1 transition hover:bg-surface-2"
         >
-          <span className="grid h-7 w-7 place-items-center rounded-[7px] bg-accent text-[11px] font-bold text-on-accent">
-            IA
-          </span>
+          <img
+            src="/brand/etecsa-mark.png"
+            alt="ETECSA"
+            className="h-7 w-7 object-contain dark:hidden"
+          />
+          <img
+            src="/brand/etecsa-mark-dark.png"
+            alt="ETECSA"
+            className="hidden h-7 w-7 object-contain dark:block"
+          />
           <span className="text-[14px] font-semibold tracking-[-0.01em]">IA Local</span>
+          <span className="hidden text-[9px] font-semibold uppercase tracking-[0.18em] text-faint sm:inline">
+            ETECSA
+          </span>
         </Link>
         <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] text-muted">
           Conversación compartida
@@ -115,8 +125,19 @@ export default function SharedPage() {
                 ) : (
                   <div key={message.id} className="anim-in py-3">
                     <div className="mb-1.5 flex items-center gap-2">
-                      <span className="grid h-7 w-7 place-items-center rounded-full bg-accent-soft text-[10.5px] font-bold text-accent">
-                        IA
+                      <span className="grid h-7 w-7 place-items-center rounded-full bg-accent-soft">
+                        <img
+                          src="/brand/etecsa-mark.png"
+                          alt=""
+                          className="h-[18px] w-[18px] object-contain dark:hidden"
+                          aria-hidden="true"
+                        />
+                        <img
+                          src="/brand/etecsa-mark-dark.png"
+                          alt=""
+                          className="hidden h-[18px] w-[18px] object-contain dark:block"
+                          aria-hidden="true"
+                        />
                       </span>
                       <span className="text-[12.5px] font-medium text-ink-soft">
                         {message.model ?? data.conversation.model}
@@ -137,7 +158,7 @@ export default function SharedPage() {
               <Link to="/" className="text-accent transition hover:underline">
                 IA Local
               </Link>{' '}
-              · Enlace público de solo lectura
+              · ETECSA · Enlace público de solo lectura
             </footer>
           </>
         )}

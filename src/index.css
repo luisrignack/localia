@@ -123,6 +123,18 @@ textarea:focus-visible {
   outline: none;
 }
 
+/* Mantiene la paleta también cuando el navegador autorrellena credenciales. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill,
+select:-webkit-autofill {
+  -webkit-text-fill-color: var(--c-ink);
+  -webkit-box-shadow: 0 0 0 1000px var(--c-surface) inset;
+  box-shadow: 0 0 0 1000px var(--c-surface) inset;
+  caret-color: var(--c-ink);
+}
+
 /* barras de desplazamiento discretas */* {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--c-faint) 45%, transparent) transparent;

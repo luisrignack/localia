@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Sparkles } from 'lucide-react';
 import type { Conversation, LiveChunk, Message, ModelInfo, User } from '../lib/types.ts';
 import type { PromptCard } from '../lib/prompts.ts';
 import { api, ApiError, streamMessage } from '../lib/api.ts';
@@ -557,14 +556,26 @@ export default function ChatPage({
           <div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6">
             {showEmpty && (
               <div className="flex min-h-[calc(100dvh-260px)] flex-col items-center justify-center px-2 text-center">
-                <span className="mb-4 grid h-12 w-12 place-items-center rounded-xl bg-accent-soft text-accent">
-                  <Sparkles size={22} />
+                <span className="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-line bg-surface shadow-[var(--shadow-soft)]">
+                  <img
+                    src="/brand/etecsa-mark.png"
+                    alt=""
+                    className="h-8 w-8 object-contain dark:hidden"
+                    aria-hidden="true"
+                  />
+                  <img
+                    src="/brand/etecsa-mark-dark.png"
+                    alt=""
+                    className="hidden h-8 w-8 object-contain dark:block"
+                    aria-hidden="true"
+                  />
                 </span>
                 <h1 className="text-[24px] font-semibold tracking-[-0.02em] sm:text-[27px]">
                   ¿En qué estás pensando?
                 </h1>
                 <p className="mt-1.5 text-[13.5px] text-muted">
-                  Conectado a <span className="font-medium text-ink-soft">{activeModelName}</span> en tu red local.
+                  Conectado a <span className="font-medium text-ink-soft">{activeModelName}</span> en la red local de
+                  ETECSA.
                 </p>
 
                 <div className="mt-7 grid w-full max-w-[560px] gap-2 sm:grid-cols-2">

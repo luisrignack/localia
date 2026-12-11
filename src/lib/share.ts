@@ -12,7 +12,7 @@ export function buildShareMailto({ title, url }: { title: string; url: string })
   const body = [
     'Hola,',
     '',
-    `Te comparto esta conversación de IA Local: «${title}».`,
+    `Te comparto esta conversación de IA Local de ETECSA: «${title}».`,
     '',
     url,
     '',
@@ -23,7 +23,7 @@ export function buildShareMailto({ title, url }: { title: string; url: string })
   // de modo que el enlace es un hipervínculo real y se abre en el navegador.
   const html = [
     '<p>Hola,</p>',
-    `<p>Te comparto esta conversación de IA Local: <strong>«${escapeHtml(title)}»</strong>.</p>`,
+    `<p>Te comparto esta conversación de IA Local de ETECSA: <strong>«${escapeHtml(title)}»</strong>.</p>`,
     `<p><a href="${escapeHtml(url)}">Abrir la conversación en el navegador</a></p>`,
     `<p>Enlace directo:<br><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p>`,
     '<p>El enlace es público y de solo lectura.</p>',

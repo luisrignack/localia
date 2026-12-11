@@ -95,10 +95,10 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
 
   const pptx = new PptxGenJS();
   pptx.layout = 'LAYOUT_WIDE';
-  pptx.author = 'IA Local';
-  pptx.company = 'IA Local';
+  pptx.author = 'IA Local · ETECSA';
+  pptx.company = 'ETECSA';
   pptx.title = title;
-  pptx.subject = `Presentación generada por IA Local${input.model ? ` con ${input.model}` : ''}`;
+  pptx.subject = `Presentación generada por IA Local de ETECSA${input.model ? ` con ${input.model}` : ''}`;
 
   /* Portada */
   const cover = pptx.addSlide();
@@ -121,7 +121,7 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
     fontFace: 'Aptos Display',
     valign: 'middle',
   });
-  cover.addText(`Presentación generada por IA Local${input.model ? ` · ${input.model}` : ''}`, {
+  cover.addText(`Presentación generada por IA Local de ETECSA${input.model ? ` · ${input.model}` : ''}`, {
     x: 0.9,
     y: 3.95,
     w: 11.6,
@@ -194,7 +194,7 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
       });
     }
 
-    slide.addText('IA Local', {
+    slide.addText('IA Local · ETECSA', {
       x: 0.6,
       y: 7.08,
       w: 4,

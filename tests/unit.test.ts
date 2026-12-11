@@ -167,6 +167,7 @@ test('el correo compartido incluye un enlace HTML y un texto plano de respaldo',
   assert.equal(params.get('subject'), 'Conversación compartida: Prueba <b>');
   assert.match(params.get('body') ?? '', /https:\/\/local\.example\/s\/token-1234567890/);
   assert.match(params.get('body') ?? '', /El enlace es público y de solo lectura\./);
+  assert.match(params.get('body') ?? '', /IA Local de ETECSA/);
 
   const html = params.get('html-body') ?? '';
   assert.match(
@@ -174,6 +175,7 @@ test('el correo compartido incluye un enlace HTML y un texto plano de respaldo',
     /<a href="https:\/\/local\.example\/s\/token-1234567890">Abrir la conversación en el navegador<\/a>/
   );
   assert.match(html, /Prueba &lt;b&gt;/);
+  assert.match(html, /IA Local de ETECSA/);
 });
 
 test('hay al menos 50 tarjetas de sugerencias repartidas por tema', () => {
@@ -231,4 +233,22 @@ test('la interfaz usa la paleta corporativa y arranca en tema claro', async () =
 
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /data-theme="light"/);
+  assert.match(html, /\/brand\/favicon\.png/);
+});
+
+test('los recursos de marca de ETECSA están disponibles en claro y oscuro', async () => {
+  const files = [
+    'favicon.png',
+    'apple-touch-icon.png',
+    'etecsa-logo.png',
+    'etecsa-logo-dark.png',
+    'etecsa-mark.png',
+    'etecsa-mark-dark.png',
+  ];
+
+  for (const file of files) {
+    const bytes = await readFile(new URL(`../public/brand/${file}`, import.meta.url));
+    assert.ok(bytes.length > 500, `${file} está vacío`);
+    assert.equal(bytes.subarray(1, 4).toString('latin1'), 'PNG', `${file} no es PNG`);
+  }
 });

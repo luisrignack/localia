@@ -187,7 +187,7 @@ export async function buildDocx(input: DocxInput): Promise<Buffer> {
     }),
     new Paragraph({
       spacing: { before: 180 },
-      children: [new TextRun({ text: 'Documento generado por IA Local', size: 24, color: MUTED })],
+      children: [new TextRun({ text: 'Documento generado por IA Local de ETECSA', size: 24, color: MUTED })],
     }),
     new Paragraph({
       spacing: { before: 60 },
@@ -209,7 +209,7 @@ export async function buildDocx(input: DocxInput): Promise<Buffer> {
       new Paragraph({
         alignment: AlignmentType.CENTER,
         children: [
-          new TextRun({ text: 'IA Local · Página ', size: 16, color: '9CA3AF' }),
+          new TextRun({ text: 'IA Local · ETECSA · Página ', size: 16, color: '9CA3AF' }),
           new TextRun({ children: [PageNumber.CURRENT], size: 16, color: '9CA3AF' }),
           new TextRun({ text: ' de ', size: 16, color: '9CA3AF' }),
           new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: '9CA3AF' }),
@@ -219,9 +219,9 @@ export async function buildDocx(input: DocxInput): Promise<Buffer> {
   });
 
   const doc = new Document({
-    creator: 'IA Local',
+    creator: 'IA Local · ETECSA',
     title,
-    description: `Documento generado por IA Local${input.model ? ` con ${input.model}` : ''}`,
+    description: `Documento generado por IA Local de ETECSA${input.model ? ` con ${input.model}` : ''}`,
     styles: {
       default: {
         document: { run: { font: 'Calibri', size: 22, color: INK } },

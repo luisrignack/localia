@@ -8,4 +8,5 @@ data/
 .playwright-mcp/
 shot-*.png
 *.png
+!public/brand/*.png
 coverage/

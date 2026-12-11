@@ -74,6 +74,15 @@ export default function TopBar({
         <Menu size={18} />
       </button>
 
+      <span
+        className={cn(
+          'grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white ring-1 ring-line',
+          sidebarCollapsed ? 'md:grid' : 'md:hidden'
+        )}
+      >
+        <img src="/brand/etecsa-mark.png" alt="ETECSA" className="h-4 w-4 object-contain" />
+      </span>
+
       {editing ? (
         <input
           autoFocus

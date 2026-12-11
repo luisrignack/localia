@@ -8,13 +8,25 @@ import Markdown from './Markdown.tsx';
 import Thinking from './Thinking.tsx';
 
 export function Avatar({ size = 26 }: { size?: number }) {
+  const inner = Math.round(size * 0.72);
   return (
     <span
-      className="grid shrink-0 place-items-center rounded-[7px] bg-accent font-semibold text-on-accent"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.46) }}
+      className="grid shrink-0 place-items-center rounded-[7px] bg-accent-soft"
+      style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      L
+      <img
+        src="/brand/etecsa-mark.png"
+        alt=""
+        className="object-contain dark:hidden"
+        style={{ width: inner, height: inner }}
+      />
+      <img
+        src="/brand/etecsa-mark-dark.png"
+        alt=""
+        className="hidden object-contain dark:block"
+        style={{ width: inner, height: inner }}
+      />
     </span>
   );
 }

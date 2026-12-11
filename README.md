@@ -1,9 +1,10 @@
-# IA Local
+# IA Local · ETECSA
 
-Interfaz web multiusuario para [Ollama](https://ollama.com), pensada para ejecutarse en una red local. Ofrece una experiencia tipo ChatGPT/Claude sobre tus propios modelos, con historial persistente, streaming token a token, razonamiento colapsable y resaltado de código profesional.
+Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corporativa de ETECSA, pensada para ejecutarse en la red local. Ofrece una experiencia tipo ChatGPT/Claude sobre tus propios modelos, con historial persistente, streaming token a token, razonamiento colapsable y resaltado de código profesional.
 
 ## Características
 
+- **Identidad ETECSA** en el acceso, la cabecera, las tarjetas de inicio, los mensajes del asistente, los enlaces compartidos y los documentos generados. Incluye logotipo y favicon en `public/brand/`, con variantes para tema claro y oscuro.
 - **Streaming real** desde Ollama (NDJSON → SSE), con botón de detener y regenerar.
 - **Razonamiento visible**: los modelos con *thinking* muestran su proceso en un bloque plegable.
 - **Historial por usuario** en SQLite: búsqueda, fijado, renombrado, borrado y agrupación por fechas.

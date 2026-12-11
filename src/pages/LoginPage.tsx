@@ -45,16 +45,28 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
     'h-9.5 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none';
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-surface-2 px-4 py-10">
-      <div className="w-full max-w-[380px]">
-        <div className="mb-7 flex flex-col items-center gap-3 text-center">
-          <span className="grid h-11 w-11 place-items-center rounded-full bg-accent text-[15px] font-bold text-on-accent shadow-[var(--shadow-soft)]">
-            IA
-          </span>
+    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-surface-2 px-4 py-10">
+      <img
+        src="/brand/etecsa-mark.png"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 -right-20 w-[340px] opacity-[0.05] dark:hidden"
+      />
+      <img
+        src="/brand/etecsa-mark-dark.png"
+        alt=""
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 -right-20 hidden w-[340px] opacity-[0.08] dark:block"
+      />
+
+      <div className="relative w-full max-w-[380px]">
+        <div className="mb-7 flex flex-col items-center gap-4 text-center">
+          <img src="/brand/etecsa-logo.png" alt="ETECSA" className="h-10 w-auto dark:hidden" />
+          <img src="/brand/etecsa-logo-dark.png" alt="ETECSA" className="hidden h-10 w-auto dark:block" />
           <div>
             <h1 className="text-[22px] font-semibold tracking-[-0.02em]">{appName}</h1>
             <p className="mt-0.5 text-[13px] text-muted">
-              {setup ? 'Crea la cuenta de administrador para empezar' : 'Inicia sesión para continuar'}
+              {setup ? 'Crea la cuenta de administrador para empezar' : 'Asistente de inteligencia artificial de ETECSA'}
             </p>
           </div>
         </div>
@@ -132,7 +144,7 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
 
         <p className="mt-4 text-center text-[11.5px] text-faint">
           {version ? `Ollama ${version} · ` : ''}
-          Todo se ejecuta en tu red local.
+          Plataforma interna de ETECSA · Todo se ejecuta en tu red local.
         </p>
       </div>
     </div>

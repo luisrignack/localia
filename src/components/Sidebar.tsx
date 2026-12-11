@@ -290,10 +290,20 @@ export default function Sidebar({
         onKeyDown={onInteract}
       >
         <div className="flex items-center gap-2 px-3 pb-1 pt-3.5">
-          <span className="grid h-7 w-7 place-items-center rounded-[7px] bg-accent text-[11px] font-bold text-on-accent">
-            IA
+          <img
+            src="/brand/etecsa-mark.png"
+            alt="ETECSA"
+            className="h-7 w-7 shrink-0 object-contain dark:hidden"
+          />
+          <img
+            src="/brand/etecsa-mark-dark.png"
+            alt="ETECSA"
+            className="hidden h-7 w-7 shrink-0 object-contain dark:block"
+          />
+          <span className="min-w-0 flex-1 leading-[1.15]">
+            <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em]">IA Local</span>
+            <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">ETECSA</span>
           </span>
-          <span className="text-[14px] font-semibold tracking-[-0.01em]">IA Local</span>
           <button
             type="button"
             onClick={onCollapse}
