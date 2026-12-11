@@ -1,4 +1,4 @@
-# Localia
+# IA Local
 
 Interfaz web multiusuario para [Ollama](https://ollama.com), pensada para ejecutarse en una red local. Ofrece una experiencia tipo ChatGPT/Claude sobre tus propios modelos, con historial persistente, streaming token a token, razonamiento colapsable y resaltado de código profesional.
 
@@ -71,7 +71,7 @@ Certificados locales con `mkcert` o Let's Encrypt (si el dominio resuelve en tu 
 | `TRUST_PROXY` | `0` | `1` si hay un proxy inverso de confianza. |
 | `MAX_BODY_BYTES` | `2097152` | Tamaño máximo del cuerpo de una petición. |
 | `STREAM_TIMEOUT_MS` | `600000` | Corte máximo de una generación. |
-| `APP_NAME` | `Localia` | Nombre mostrado en la interfaz. |
+| `APP_NAME` | `IA Local` | Nombre mostrado en la interfaz. |
 | `LOG_LEVEL` | `info` | Nivel de logs de Fastify. |
 
 ## Seguridad

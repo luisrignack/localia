@@ -16,7 +16,7 @@ try {
 
 if (removed > 0) app.log.info(`Sesiones expiradas eliminadas: ${removed}`);
 app.log.info(`Ollama: ${config.ollamaUrl} · modelos: ${config.modelPattern}`);
-app.log.info(`Localia escuchando en http://${config.host}:${config.port}`);
+app.log.info(`IA Local escuchando en http://${config.host}:${config.port}`);
 
 if (config.host !== '127.0.0.1' && config.host !== 'localhost' && !config.cookieSecure) {
   app.log.warn('Expuesto en red sin HTTPS. Usa un proxy con TLS y activa COOKIE_SECURE=1.');

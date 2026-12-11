@@ -57,8 +57,8 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
 
       <div className="relative w-full max-w-[380px]">
         <div className="mb-7 flex flex-col items-center gap-3 text-center">
-          <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent text-[18px] font-bold text-on-accent shadow-[var(--shadow-soft)]">
-            L
+          <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent text-[15px] font-bold text-on-accent shadow-[var(--shadow-soft)]">
+            IA
           </span>
           <div>
             <h1 className="text-[22px] font-semibold tracking-[-0.02em]">{appName}</h1>

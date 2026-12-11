@@ -167,7 +167,7 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
     ];
 
     for (const message of messages) {
-      lines.push(message.role === 'user' ? '## Tú' : `## Localia${message.model ? ` · ${message.model}` : ''}`);
+      lines.push(message.role === 'user' ? '## Tú' : `## IA Local${message.model ? ` · ${message.model}` : ''}`);
       lines.push('');
       if (message.thinking.trim()) {
         lines.push('<details><summary>Razonamiento</summary>', '', '```text', message.thinking.trim(), '```', '', '</details>', '');

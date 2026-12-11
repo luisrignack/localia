@@ -19,7 +19,7 @@ export default function App() {
     loading: true,
     setup: false,
     user: null,
-    appName: 'Localia',
+    appName: 'IA Local',
     version: null,
   });
 
@@ -51,8 +51,8 @@ export default function App() {
   if (state.loading) {
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-3 text-muted">
-        <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent text-[18px] font-bold text-on-accent">
-          L
+        <span className="grid h-11 w-11 place-items-center rounded-xl bg-accent text-[15px] font-bold text-on-accent">
+          IA
         </span>
         <span className="flex items-center gap-2 text-[13px]">
           <Spinner /> Cargando…

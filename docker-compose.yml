@@ -18,7 +18,7 @@ services:
       COOKIE_SECURE: "0"
       TRUST_PROXY: "1"
       SESSION_DAYS: "30"
-      APP_NAME: Localia
+      APP_NAME: IA Local
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

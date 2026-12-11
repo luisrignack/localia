@@ -1,5 +1,5 @@
 [Unit]
-Description=Localia, interfaz web para Ollama
+Description=IA Local, interfaz web para Ollama
 Documentation=file:///opt/localia/README.md
 After=network-online.target
 Wants=network-online.target

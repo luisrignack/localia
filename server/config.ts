@@ -50,7 +50,7 @@ export const config = {
   maxBodyBytes: int(process.env.MAX_BODY_BYTES, 2 * 1024 * 1024, 16 * 1024, 16 * 1024 * 1024),
   streamTimeoutMs: int(process.env.STREAM_TIMEOUT_MS, 10 * 60 * 1000, 30_000, 60 * 60 * 1000),
 
-  appName: process.env.APP_NAME ?? 'Localia',
+  appName: process.env.APP_NAME ?? 'IA Local',
   registrationOpen: bool(process.env.ALLOW_REGISTRATION, false),
 };
 

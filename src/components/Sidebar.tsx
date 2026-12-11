@@ -243,10 +243,10 @@ export default function Sidebar({
         aria-label="Historial de conversaciones"
       >
         <div className="flex items-center gap-2 px-3 pb-1 pt-3.5">
-          <span className="grid h-7 w-7 place-items-center rounded-[7px] bg-accent text-[13px] font-bold text-on-accent">
-            L
+          <span className="grid h-7 w-7 place-items-center rounded-[7px] bg-accent text-[11px] font-bold text-on-accent">
+            IA
           </span>
-          <span className="text-[14px] font-semibold tracking-[-0.01em]">Localia</span>
+          <span className="text-[14px] font-semibold tracking-[-0.01em]">IA Local</span>
           <button
             type="button"
             onClick={onClose}

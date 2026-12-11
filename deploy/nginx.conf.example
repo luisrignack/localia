@@ -1,4 +1,4 @@
-# Localia detrás de Nginx con TLS.
+# IA Local detrás de Nginx con TLS.
 # Sustituye localia.lan y las rutas de los certificados por los tuyos.
 
 upstream localia_app {
