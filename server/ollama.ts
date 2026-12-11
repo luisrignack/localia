@@ -86,6 +86,24 @@ export function isAllowedModel(name: string): boolean {
   return typeof name === 'string' && name.length > 0 && name.length <= 200 && config.modelRegex.test(name);
 }
 
+/**
+ * Pide a Ollama que descargue un modelo de memoria (keep_alive=0).
+ * No lanza si Ollama no está disponible: es una optimización, no un requisito.
+ */
+export async function unloadModel(model: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${config.ollamaUrl}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model, keep_alive: 0 }),
+      signal: timeout(),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export interface ChatChunk {
   model?: string;
   created_at?: string;

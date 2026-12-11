@@ -10,7 +10,7 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), pensada para ejecut
 - **Código resaltado** con Shiki (temas claro/oscuro), copia al portapapeles y lenguajes detectados automáticamente.
 - **Multiusuario** con roles `admin`/`user`. Las cuentas las crea un administrador; no hay registro abierto.
 - **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos, cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general.
-- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, solo `gemma4*`).
+- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, solo `gemma4*`). Al cambiar de modelo, el anterior se descarga de memoria si no hay generaciones en curso.
 - **Exportación** de conversaciones a Markdown o JSON.
 - **Interfaz responsive** con tema claro/oscuro y sin dependencias nativas.
 
@@ -66,6 +66,7 @@ Certificados locales con `mkcert` o Let's Encrypt (si el dominio resuelve en tu 
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | URL de Ollama. |
 | `OLLAMA_TIMEOUT_MS` | `10000` | Timeout de las consultas de modelos/versión. |
 | `MODEL_PATTERN` | `^gemma4` | Regex de los modelos visibles y aceptados. |
+| `UNLOAD_ON_MODEL_SWITCH` | `1` | Descarga el modelo anterior al cambiarlo en una conversación. |
 | `COOKIE_SECURE` | `0` | `1` cuando se sirve por HTTPS. |
 | `SESSION_DAYS` | `30` | Vida de la sesión en días. |
 | `TRUST_PROXY` | `0` | `1` si hay un proxy inverso de confianza. |

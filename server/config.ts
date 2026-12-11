@@ -42,6 +42,7 @@ export const config = {
   ollamaTimeoutMs: int(process.env.OLLAMA_TIMEOUT_MS, 10_000, 1_000, 120_000),
   modelPattern,
   modelRegex,
+  unloadOnSwitch: bool(process.env.UNLOAD_ON_MODEL_SWITCH, true),
 
   cookieSecure: bool(process.env.COOKIE_SECURE, false),
   sessionDays: int(process.env.SESSION_DAYS, 30, 1, 365),

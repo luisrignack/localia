@@ -4,7 +4,7 @@ import { config } from '../config.ts';
 import { authenticate } from '../security.ts';
 import * as store from '../store.ts';
 import { badRequest, notFound, HttpError } from '../errors.ts';
-import { chatStream, isAllowedModel, listModels, type ChatChunk } from '../ollama.ts';
+import { chatStream, isAllowedModel, listModels, unloadModel, type ChatChunk } from '../ollama.ts';
 
 const idSchema = z.string().min(8).max(64);
 
@@ -32,6 +32,31 @@ const messageSchema = z.object({
 });
 
 const activeStreams = new Set<string>();
+
+// Modelos con generaciones en curso: no se descargan mientras se estén usando.
+const activeModels = new Map<string, number>();
+
+// Descargas aplazadas: se cambiaron de modelo mientras generaban.
+const pendingUnloads = new Set<string>();
+
+function modelInUse(model: string): boolean {
+  return (activeModels.get(model) ?? 0) > 0;
+}
+
+function modelStarted(model: string): void {
+  activeModels.set(model, (activeModels.get(model) ?? 0) + 1);
+}
+
+function modelFinished(model: string): void {
+  const left = (activeModels.get(model) ?? 1) - 1;
+  if (left > 0) {
+    activeModels.set(model, left);
+    return;
+  }
+  activeModels.delete(model);
+  // Si se cambió de modelo mientras generaba, se descarga ahora.
+  if (pendingUnloads.delete(model)) void unloadModel(model);
+}
 
 function deriveTitle(text: string): string {
   const clean = text.replace(/\s+/g, ' ').trim();
@@ -128,11 +153,23 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
   app.patch('/api/conversations/:id', { preHandler: authenticate }, async (req) => {
     const { id } = paramsSchema.parse(req.params);
     const patch = updateSchema.parse(req.body ?? {});
-    owned(id, req.auth!.user.id);
+    const previous = owned(id, req.auth!.user.id);
 
     if (patch.model && !isAllowedModel(patch.model)) throw badRequest('Modelo no permitido');
 
     const conversation = store.updateConversation(id, req.auth!.user.id, patch);
+
+    // Al cambiar de modelo se libera el anterior para no acumular pesos en RAM,
+    // salvo que otra generación lo esté usando en este momento.
+    if (
+      config.unloadOnSwitch &&
+      patch.model &&
+      patch.model !== previous.model
+    ) {
+      if (modelInUse(previous.model)) pendingUnloads.add(previous.model);
+      else void unloadModel(previous.model);
+    }
+
     return { conversation };
   });
 
@@ -242,6 +279,7 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
     const timeout = setTimeout(() => controller.abort(), config.streamTimeoutMs);
 
     activeStreams.add(id);
+    modelStarted(conversation.model);
 
     let content = '';
     let thinking = '';
@@ -287,6 +325,7 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
       clearTimeout(timeout);
       raw.off('close', onClose);
       activeStreams.delete(id);
+      modelFinished(conversation.model);
     }
 
     if (content.trim() || thinking.trim()) {
