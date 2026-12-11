@@ -4,6 +4,7 @@ import {
   LogOut,
   Moon,
   MoreHorizontal,
+  PanelLeftClose,
   Pencil,
   Pin,
   PinOff,
@@ -22,6 +23,9 @@ import { useTheme } from '../lib/theme.tsx';
 interface Props {
   open: boolean;
   onClose: () => void;
+  collapsed: boolean;
+  onCollapse: () => void;
+  onInteract: () => void;
   conversations: Conversation[];
   activeId?: string;
   search: string;
@@ -211,6 +215,9 @@ function ConversationRow({
 export default function Sidebar({
   open,
   onClose,
+  collapsed,
+  onCollapse,
+  onInteract,
   conversations,
   activeId,
   search,
@@ -237,16 +244,28 @@ export default function Sidebar({
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-[282px] shrink-0 flex-col border-r border-line bg-surface-2',
-          'transform transition-transform duration-200 md:static md:z-auto md:translate-x-0',
-          open ? 'translate-x-0' : '-translate-x-full'
+          'transform transition-transform duration-200 md:static md:z-auto md:translate-x-0 md:transition-[margin-left] md:duration-300',
+          open ? 'translate-x-0' : '-translate-x-full',
+          collapsed ? 'md:-ml-[282px] md:border-r-0' : 'md:ml-0'
         )}
         aria-label="Historial de conversaciones"
+        onPointerDown={onInteract}
+        onKeyDown={onInteract}
       >
         <div className="flex items-center gap-2 px-3 pb-1 pt-3.5">
           <span className="grid h-7 w-7 place-items-center rounded-[7px] bg-accent text-[11px] font-bold text-on-accent">
             IA
           </span>
           <span className="text-[14px] font-semibold tracking-[-0.01em]">IA Local</span>
+          <button
+            type="button"
+            onClick={onCollapse}
+            className="ml-auto hidden rounded-sm p-1.5 text-muted transition hover:bg-surface-3 hover:text-ink md:block"
+            aria-label="Ocultar historial"
+            title="Ocultar historial"
+          >
+            <PanelLeftClose size={16} />
+          </button>
           <button
             type="button"
             onClick={onClose}

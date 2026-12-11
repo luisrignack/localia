@@ -10,6 +10,7 @@ interface Props {
   model: string;
   online: boolean;
   streaming: boolean;
+  sidebarCollapsed: boolean;
   onOpenSidebar: () => void;
   onModelChange: (model: string) => void;
   onRenameTitle: (title: string) => void;
@@ -23,6 +24,7 @@ export default function TopBar({
   model,
   online,
   streaming,
+  sidebarCollapsed,
   onOpenSidebar,
   onModelChange,
   onRenameTitle,
@@ -62,8 +64,12 @@ export default function TopBar({
       <button
         type="button"
         onClick={onOpenSidebar}
-        className="rounded-sm p-2 text-muted transition hover:bg-surface-2 hover:text-ink md:hidden"
-        aria-label="Abrir historial"
+        className={cn(
+          'rounded-sm p-2 text-muted transition hover:bg-surface-2 hover:text-ink',
+          !sidebarCollapsed && 'md:hidden'
+        )}
+        aria-label={sidebarCollapsed ? 'Mostrar historial' : 'Abrir historial'}
+        title={sidebarCollapsed ? 'Mostrar historial' : 'Abrir historial'}
       >
         <Menu size={18} />
       </button>

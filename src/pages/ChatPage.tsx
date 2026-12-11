@@ -40,6 +40,8 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
   const [streaming, setStreaming] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [historyCollapsed, setHistoryCollapsed] = useState(false);
+  const [historyTouched, setHistoryTouched] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
@@ -328,6 +330,34 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
     abortRef.current?.abort();
   };
 
+  /* -------------------------- historial -------------------------- */
+
+  // Se oculta una sola vez, a los 40 s, si el usuario aún no ha usado el historial.
+  const noteHistoryActivity = useCallback(() => {
+    setHistoryTouched(true);
+    setHistoryCollapsed(false);
+  }, []);
+
+  const collapseHistory = useCallback(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest('aside')) active.blur();
+    setSidebarOpen(false);
+    setHistoryCollapsed(true);
+  }, []);
+
+  useEffect(() => {
+    if (historyCollapsed || historyTouched) return;
+    const timer = window.setTimeout(() => {
+      if (window.matchMedia('(min-width: 768px)').matches) collapseHistory();
+    }, 40_000);
+    return () => window.clearTimeout(timer);
+  }, [historyCollapsed, historyTouched, collapseHistory]);
+
+  const openHistory = () => {
+    if (window.matchMedia('(max-width: 767px)').matches) setSidebarOpen(true);
+    noteHistoryActivity();
+  };
+
   /* -------------------------- acciones --------------------------- */
 
   const newChat = () => {
@@ -444,6 +474,9 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
       <Sidebar
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
+        collapsed={historyCollapsed}
+        onCollapse={collapseHistory}
+        onInteract={noteHistoryActivity}
         conversations={conversations}
         activeId={id}
         search={search}
@@ -466,7 +499,8 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
           model={model}
           online={online}
           streaming={streaming}
-          onOpenSidebar={() => setSidebarOpen(true)}
+          sidebarCollapsed={historyCollapsed}
+          onOpenSidebar={openHistory}
           onModelChange={changeModel}
           onRenameTitle={(title) => conversation && rename(conversation, title)}
           onOpenSettings={() => setSettingsOpen(true)}
