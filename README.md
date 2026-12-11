@@ -14,6 +14,7 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), pensada para ejecut
 - **Exportación** de conversaciones a Markdown o JSON.
 - **Gestión desde el historial**: menú de tres puntos en cada conversación para renombrarla, fijarla arriba, compartirla o eliminarla.
 - **Enlaces públicos de solo lectura**: cada conversación puede compartirse con un enlace revocable. «Compartir por correo» abre el cliente de correo con asunto y mensaje listos para enviar, e incluye el enlace como hipervínculo HTML en Thunderbird.
+- **Sugerencias rotativas**: 60 tarjetas de inicio sobre Python, Rust, Kubernetes, Docker, Ansible, comandos Linux, IA, LLM, MCP y Skills. Cada entrada al sistema muestra un lote distinto y mantiene el mismo durante la navegación.
 - **Documentos descargables**: pide un informe o una presentación en lenguaje natural o usa los botones **Word** / **PowerPoint** del compositor. La respuesta se convierte en un `.docx` o `.pptx` profesional (portada, secciones, listas, tablas y numeración) y queda disponible en el historial para descargarla cuando quieras.
 - **Interfaz responsive** con tema claro/oscuro y sin dependencias nativas.
 

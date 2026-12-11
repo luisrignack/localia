@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import type { Conversation, LiveChunk, Message, ModelInfo, User } from '../lib/types.ts';
+import type { PromptCard } from '../lib/prompts.ts';
 import { api, ApiError, streamMessage } from '../lib/api.ts';
 import { downloadUrl, conversationLabel } from '../lib/format.ts';
 import { buildShareMailto } from '../lib/share.ts';
@@ -16,14 +17,15 @@ import AccountDialog from '../components/AccountDialog.tsx';
 import Modal from '../components/Modal.tsx';
 import { Button } from '../components/ui.tsx';
 
-const SUGGESTIONS = [
-  'Explícame qué es Ollama y cómo funciona por dentro.',
-  'Escribe una función en Python que valide un correo electrónico.',
-  'Diseña el esquema SQL de un blog con usuarios, entradas y comentarios.',
-  'Compara REST y GraphQL con ejemplos de código.',
-];
-
-export default function ChatPage({ user, onLogout }: { user: User; onLogout: () => void }) {
+export default function ChatPage({
+  user,
+  prompts,
+  onLogout,
+}: {
+  user: User;
+  prompts: PromptCard[];
+  onLogout: () => void;
+}) {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { push } = useToast();
@@ -361,6 +363,15 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
 
   /* -------------------------- acciones --------------------------- */
 
+  const choosePrompt = (prompt: string) => {
+    setInput(prompt);
+    window.requestAnimationFrame(() => {
+      const textarea = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje"]');
+      textarea?.focus();
+      textarea?.setSelectionRange(prompt.length, prompt.length);
+    });
+  };
+
   const newChat = () => {
     if (streaming) return;
     setSidebarOpen(false);
@@ -557,14 +568,20 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
                 </p>
 
                 <div className="mt-7 grid w-full max-w-[560px] gap-2 sm:grid-cols-2">
-                  {SUGGESTIONS.map((suggestion) => (
+                  {prompts.map((card) => (
                     <button
-                      key={suggestion}
+                      key={card.id}
                       type="button"
-                      onClick={() => setInput(suggestion)}
-                      className="rounded-md border border-line bg-surface px-3.5 py-2.5 text-left text-[12.5px] leading-snug text-ink-soft transition hover:border-line-strong hover:bg-surface-2"
+                      onClick={() => choosePrompt(card.prompt)}
+                      title={card.prompt}
+                      className="group rounded-md border border-line bg-surface px-3.5 py-3 text-left transition hover:border-line-strong hover:bg-surface-2"
                     >
-                      {suggestion}
+                      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.09em] text-accent/80">
+                        {card.category}
+                      </span>
+                      <span className="block text-[12.5px] font-medium leading-snug text-ink-soft transition group-hover:text-ink">
+                        {card.title}
+                      </span>
                     </button>
                   ))}
                 </div>

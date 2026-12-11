@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api, UNAUTHORIZED_EVENT } from './lib/api.ts';
 import type { User } from './lib/types.ts';
+import { nextPromptBatch, type PromptCard } from './lib/prompts.ts';
 import LoginPage from './pages/LoginPage.tsx';
 import ChatPage from './pages/ChatPage.tsx';
 import SharedPage from './pages/SharedPage.tsx';
@@ -24,31 +25,51 @@ export default function App() {
     appName: 'IA Local',
     version: null,
   });
+  const [prompts, setPrompts] = useState<PromptCard[]>([]);
+  const promptUserRef = useRef<string | null>(null);
+
+  // Cada entrada al sistema avanza el cursor de sugerencias del usuario.
+  const enter = useCallback((user: User) => {
+    if (promptUserRef.current === user.id) return;
+    promptUserRef.current = user.id;
+    setPrompts(nextPromptBatch(user.id));
+  }, []);
+
+  const leave = useCallback(() => {
+    promptUserRef.current = null;
+    setPrompts([]);
+  }, []);
 
   const load = useCallback(async () => {
     try {
       const status = await api.status();
+      const user = status.authenticated ? status.user : null;
       setState({
         loading: false,
         setup: status.setupRequired,
-        user: status.authenticated ? status.user : null,
+        user,
         appName: status.appName,
         version: status.version,
       });
+      if (user) enter(user);
+      else leave();
     } catch {
       setState((current) => ({ ...current, loading: false }));
     }
-  }, []);
+  }, [enter, leave]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
   useEffect(() => {
-    const onUnauthorized = () => setState((current) => ({ ...current, user: null }));
+    const onUnauthorized = () => {
+      setState((current) => ({ ...current, user: null }));
+      leave();
+    };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
-  }, []);
+  }, [leave]);
 
   // Los enlaces compartidos son públicos y no pasan por la pantalla de acceso.
   if (location.pathname.startsWith('/s/')) {
@@ -79,18 +100,23 @@ export default function App() {
         setup={state.setup}
         appName={state.appName}
         version={state.version}
-        onAuthenticated={(user) => setState((current) => ({ ...current, user, setup: false }))}
+        onAuthenticated={(user) => {
+          setState((current) => ({ ...current, user, setup: false }));
+          enter(user);
+        }}
       />
     );
   }
 
+  const logout = () => {
+    setState((current) => ({ ...current, user: null }));
+    leave();
+  };
+
   return (
     <Routes>
-      <Route path="/" element={<ChatPage user={state.user} onLogout={() => setState((c) => ({ ...c, user: null }))} />} />
-      <Route
-        path="/c/:id"
-        element={<ChatPage user={state.user} onLogout={() => setState((c) => ({ ...c, user: null }))} />}
-      />
+      <Route path="/" element={<ChatPage user={state.user} prompts={prompts} onLogout={logout} />} />
+      <Route path="/c/:id" element={<ChatPage user={state.user} prompts={prompts} onLogout={logout} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

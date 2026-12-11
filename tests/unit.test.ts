@@ -18,6 +18,8 @@ const { parseMarkdown, extractTitle } = await import('../server/documents/parse.
 const { buildDocx } = await import('../server/documents/docx.ts');
 const { buildPptx } = await import('../server/documents/pptx.ts');
 const { buildShareMailto } = await import('../src/lib/share.ts');
+const { PROMPT_CARDS, PROMPT_CATEGORIES, PROMPT_BATCH_SIZE, promptBatchAt, nextPromptBatch } =
+  await import('../src/lib/prompts.ts');
 
 after(() => {
   db.close();
@@ -171,4 +173,49 @@ test('el correo compartido incluye un enlace HTML y un texto plano de respaldo',
     /<a href="https:\/\/local\.example\/s\/token-1234567890">Abrir la conversación en el navegador<\/a>/
   );
   assert.match(html, /Prueba &lt;b&gt;/);
+});
+
+test('hay al menos 50 tarjetas de sugerencias repartidas por tema', () => {
+  assert.ok(PROMPT_CARDS.length >= 50, `solo hay ${PROMPT_CARDS.length} tarjetas`);
+  assert.equal(new Set(PROMPT_CARDS.map((card) => card.id)).size, PROMPT_CARDS.length);
+
+  for (const category of PROMPT_CATEGORIES) {
+    const count = PROMPT_CARDS.filter((card) => card.category === category).length;
+    assert.ok(count >= 5, `${category} solo tiene ${count} tarjetas`);
+  }
+
+  for (const card of PROMPT_CARDS) {
+    assert.ok(card.title.trim().length > 0);
+    assert.ok(card.prompt.trim().length > 40);
+  }
+});
+
+test('los lotes de sugerencias rotan y mezclan categorías', () => {
+  const first = promptBatchAt(0);
+  assert.equal(first.length, PROMPT_BATCH_SIZE);
+  assert.equal(new Set(first.map((card) => card.category)).size, PROMPT_BATCH_SIZE);
+
+  const second = promptBatchAt(PROMPT_BATCH_SIZE);
+  assert.notDeepEqual(
+    first.map((card) => card.id),
+    second.map((card) => card.id)
+  );
+  assert.deepEqual(
+    promptBatchAt(PROMPT_CARDS.length).map((card) => card.id),
+    first.map((card) => card.id)
+  );
+
+  const memory = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      memory.set(key, value);
+    },
+  };
+  const a = nextPromptBatch('usuario-1', PROMPT_BATCH_SIZE, storage);
+  const b = nextPromptBatch('usuario-1', PROMPT_BATCH_SIZE, storage);
+  assert.notDeepEqual(
+    a.map((card) => card.id),
+    b.map((card) => card.id)
+  );
 });
