@@ -307,6 +307,23 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
     });
   };
 
+  const convertMessage = async (message: Message, kind: 'docx' | 'pptx') => {
+    if (!conversation) return;
+    try {
+      const data = await api.convertMessageDocument(conversation.id, message.id, kind);
+      setMessages((current) =>
+        current.map((item) => (item.id === message.id ? { ...item, document: data.document } : item))
+      );
+      if (data.created) {
+        push(`Documento de ${kind === 'docx' ? 'Word' : 'PowerPoint'} generado`, 'success');
+      } else {
+        downloadUrl(data.document.url);
+      }
+    } catch (err) {
+      push(err instanceof ApiError ? err.message : 'No se pudo generar el documento', 'error');
+    }
+  };
+
   const stop = () => {
     abortRef.current?.abort();
   };
@@ -500,6 +517,7 @@ export default function ChatPage({ user, onLogout }: { user: User; onLogout: () 
                     isLast={index === messages.length - 1}
                     busy={streaming}
                     onRegenerate={regenerate}
+                    onConvert={convertMessage}
                   />
                 )
               )}

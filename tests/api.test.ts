@@ -153,6 +153,55 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   assert.equal(attached.document.id, savedDocument.id);
   assert.equal(attached.document.kind, 'docx');
 
+  const convertible = store.addMessage({
+    conversationId: conversation.id,
+    role: 'assistant',
+    content: '# Resumen\n\n## Datos\n\n- Uno\n- Dos\n\nLa conversión debe funcionar sin llamar a Ollama.',
+    model: conversation.model,
+  });
+
+  const convert = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages/${convertible.id}/document`,
+    headers: adminHeaders,
+    payload: { kind: 'pptx' },
+  });
+  assert.equal(convert.statusCode, 200, convert.body);
+  const converted = json(convert).document;
+  assert.equal(json(convert).created, true);
+  assert.equal(converted.kind, 'pptx');
+  assert.equal(converted.messageId, convertible.id);
+  assert.ok(existsSync(documentPath(converted.id, 'pptx')));
+
+  const convertAgain = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages/${convertible.id}/document`,
+    headers: adminHeaders,
+    payload: { kind: 'pptx' },
+  });
+  assert.equal(convertAgain.statusCode, 200);
+  assert.equal(json(convertAgain).created, false);
+  assert.equal(json(convertAgain).document.id, converted.id);
+
+  const convertSwitch = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages/${convertible.id}/document`,
+    headers: adminHeaders,
+    payload: { kind: 'docx' },
+  });
+  assert.equal(convertSwitch.statusCode, 200);
+  assert.equal(json(convertSwitch).created, true);
+  assert.equal(json(convertSwitch).document.kind, 'docx');
+  assert.equal(existsSync(documentPath(converted.id, 'pptx')), false, 'el formato anterior se elimina');
+
+  const convertUser = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages/${convertible.id}/document`,
+    headers: adminHeaders,
+    payload: { kind: 'pdf' },
+  });
+  assert.equal(convertUser.statusCode, 400);
+
   const search = await app.inject({
     method: 'GET',
     url: '/api/conversations?q=Fibonacci',
@@ -223,6 +272,14 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   });
   assert.equal(foreignDocument.statusCode, 404);
 
+  const foreignConvert = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages/${convertible.id}/document`,
+    headers: { cookie: bobCookies, 'x-csrf-token': bobCsrf! },
+    payload: { kind: 'docx' },
+  });
+  assert.equal(foreignConvert.statusCode, 404);
+
   const users = await app.inject({ method: 'GET', url: '/api/admin/users', headers: { cookie: adminCookies } });
   assert.equal(users.statusCode, 200);
   assert.equal(json(users).users.length, 2);
@@ -245,6 +302,7 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   });
   assert.equal(remove.statusCode, 204);
   assert.equal(existsSync(documentPath(savedDocument.id, 'docx')), false);
+  assert.equal(existsSync(documentPath(json(convertSwitch).document.id, 'docx')), false);
 
   const goneDocument = await app.inject({
     method: 'GET',

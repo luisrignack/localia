@@ -105,6 +105,12 @@ export const api = {
   conversation: (id: string, signal?: AbortSignal) =>
     request<{ conversation: Conversation; messages: Message[] }>(`/api/conversations/${id}`, { signal }),
 
+  convertMessageDocument: (conversationId: string, messageId: string, kind: 'docx' | 'pptx') =>
+    request<{ document: DocumentMeta; created: boolean }>(
+      `/api/conversations/${conversationId}/messages/${messageId}/document`,
+      { method: 'POST', body: { kind } }
+    ),
+
   createConversation: (input: {
     model: string;
     systemPrompt?: string;

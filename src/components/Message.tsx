@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Download, FileText, Presentation, RotateCcw, Square } from 'lucide-react';
+import { Check, Copy, Download, FileText, Loader2, Presentation, RotateCcw, Square } from 'lucide-react';
 import type { DocumentMeta, Message } from '../lib/types.ts';
 import { copyText } from '../lib/utils.ts';
 import { formatBytes, formatClock, tokensPerSecond } from '../lib/format.ts';
@@ -98,9 +98,52 @@ interface AssistantProps {
   isLast: boolean;
   onRegenerate?: () => void;
   busy?: boolean;
+  onConvert?: (message: Message, kind: 'docx' | 'pptx') => Promise<void>;
 }
 
-export function AssistantMessageItem({ message, isLast, onRegenerate, busy }: AssistantProps) {
+function ConvertButton({
+  kind,
+  active,
+  disabled,
+  onConvert,
+}: {
+  kind: 'docx' | 'pptx';
+  active: boolean;
+  disabled: boolean;
+  onConvert: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const label = kind === 'docx' ? 'Word' : 'PowerPoint';
+  const Icon = kind === 'docx' ? FileText : Presentation;
+
+  const onClick = async () => {
+    setBusy(true);
+    try {
+      await onConvert();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled || busy}
+      className={
+        active
+          ? 'inline-flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-[12px] text-accent transition hover:bg-accent-soft disabled:opacity-40'
+          : 'inline-flex items-center gap-1.5 rounded-sm px-1.5 py-1 text-[12px] text-muted transition hover:bg-surface-2 hover:text-ink disabled:opacity-40'
+      }
+      title={active ? `Descargar ${label}` : `Convertir esta respuesta en ${label}`}
+    >
+      {busy ? <Loader2 size={13} className="animate-spin" /> : <Icon size={13} />}
+      <span className="hidden sm:inline">{label}</span>
+    </button>
+  );
+}
+
+export function AssistantMessageItem({ message, isLast, onRegenerate, busy, onConvert }: AssistantProps) {
   const stats = message.stats;
   const tps = stats ? tokensPerSecond(stats) : '';
   const tokens = stats?.evalCount ? `${stats.evalCount} tok` : '';
@@ -136,6 +179,23 @@ export function AssistantMessageItem({ message, isLast, onRegenerate, busy }: As
               <RotateCcw size={13} />
               <span className="hidden sm:inline">Regenerar</span>
             </button>
+          )}
+          {onConvert && message.content.trim() && (
+            <>
+              <span className="mx-0.5 h-3.5 w-px bg-line" aria-hidden="true" />
+              <ConvertButton
+                kind="docx"
+                active={message.document?.kind === 'docx'}
+                disabled={Boolean(busy)}
+                onConvert={() => onConvert(message, 'docx')}
+              />
+              <ConvertButton
+                kind="pptx"
+                active={message.document?.kind === 'pptx'}
+                disabled={Boolean(busy)}
+                onConvert={() => onConvert(message, 'pptx')}
+              />
+            </>
           )}
           {(tokens || tps) && (
             <span className="ml-1 text-[11.5px] text-faint">

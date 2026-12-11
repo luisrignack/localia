@@ -36,6 +36,8 @@ const messageSchema = z.object({
   document: z.enum(['docx', 'pptx']).optional(),
 });
 
+const messageDocumentSchema = z.object({ kind: z.enum(['docx', 'pptx']) });
+
 const activeStreams = new Set<string>();
 
 // Modelos con generaciones en curso: no se descargan mientras se estén usando.
@@ -163,6 +165,52 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
     };
   });
 
+  // Convierte una respuesta existente en .docx/.pptx sin volver a llamar al modelo.
+  app.post(
+    '/api/conversations/:id/messages/:messageId/document',
+    { preHandler: authenticate },
+    async (req) => {
+      const { id, messageId } = z
+        .object({ id: idSchema, messageId: idSchema })
+        .parse(req.params);
+      const conversation = owned(id, req.auth!.user.id);
+      const message = store.getMessageById(id, messageId);
+      if (!message || message.role !== 'assistant') throw notFound('Mensaje no encontrado');
+      if (!message.content.trim()) throw badRequest('El mensaje no tiene contenido');
+
+      const { kind } = messageDocumentSchema.parse(req.body ?? {});
+      const existing = store.listDocumentsForMessage(messageId);
+      const same = existing.find((document) => document.kind === kind);
+      if (same) return { document: toClientDocument(same), created: false };
+
+      const fallback = conversation.title || 'Documento';
+      const title =
+        kind === 'docx'
+          ? docxTitle(message.content, fallback)
+          : pptxTitle(message.content, conversation.title || 'Presentación');
+      const model = message.model ?? conversation.model;
+      const buffer =
+        kind === 'docx'
+          ? await buildDocx({ markdown: message.content, title, model })
+          : await buildPptx({ markdown: message.content, title, model });
+
+      // Si la respuesta ya tenía otro formato, se reemplaza.
+      removeDocumentFiles(existing);
+      for (const document of existing) store.deleteDocument(document.id);
+
+      const document = saveDocument({
+        userId: req.auth!.user.id,
+        conversationId: id,
+        messageId,
+        kind,
+        buffer,
+        title,
+      });
+
+      return { document, created: true };
+    }
+  );
+
   app.patch('/api/conversations/:id', { preHandler: authenticate }, async (req) => {
     const { id } = paramsSchema.parse(req.params);
     const patch = updateSchema.parse(req.body ?? {});
@@ -243,187 +291,200 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
       throw badRequest('El mensaje está vacío');
     }
 
-    const models = await listModels().catch(() => null);
-    if (!models) throw new HttpError(503, 'Ollama no está disponible');
-    const modelInfo = models.find((m) => m.name === conversation.model);
-    if (!modelInfo) throw badRequest(`El modelo ${conversation.model} no está instalado`);
-
-    let userMessage: store.Message | null = null;
-    let title = conversation.title;
-
-    // Si la petición pide un documento, la respuesta se convierte en .docx/.pptx.
-    const docKind: DocumentKind | null =
-      body.document ??
-      detectDocumentKind(
-        body.regenerate
-          ? ([...store.listMessages(id)].reverse().find((m) => m.role === 'user')?.content ?? '')
-          : body.content ?? ''
-      );
-
-    if (body.regenerate) {
-      const previous = store.getLastAssistant(id);
-      const removed = previous ? store.listDocumentsForMessage(previous.id) : [];
-      store.deleteLastAssistant(id);
-      if (!store.hasUserMessages(id)) throw badRequest('No hay nada que regenerar');
-      removeDocumentFiles(removed);
-    } else {
-      userMessage = store.addMessage({
-        conversationId: id,
-        role: 'user',
-        content: body.content!.trim(),
-      });
-      if (!title) {
-        title = deriveTitle(body.content!);
-        store.updateConversation(id, user.id, { title });
-      }
-    }
-
-    const payloadMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = store
-      .listMessages(id)
-      .filter((m) => m.content.trim().length > 0)
-      .map((m) => ({ role: m.role, content: m.content }));
-
-    const lastContent = payloadMessages[payloadMessages.length - 1]?.content ?? '';
-    if (Math.ceil(lastContent.length / CHARS_PER_TOKEN) > Math.floor(conversation.numCtx * 0.9)) {
-      throw badRequest('El mensaje es demasiado largo para la ventana de contexto del modelo');
-    }
-
-    const systemPrompt = [
-      conversation.systemPrompt.trim(),
-      docKind ? documentInstruction(docKind) : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-
-    const context = fitToContext(payloadMessages, conversation.numCtx);
-    if (systemPrompt) {
-      context.unshift({ role: 'system', content: systemPrompt });
-    }
-
-    sseHeaders(reply);
-    const raw = reply.raw;
-    const send = makeSender(raw);
-
-    send('meta', { conversationId: id, userMessage, title, documentKind: docKind });
-
-    const controller = new AbortController();
-    const onClose = () => controller.abort();
-    raw.on('close', onClose);
-
-    const timeout = setTimeout(() => controller.abort(), config.streamTimeoutMs);
-
+    // Reserva la conversación antes de cualquier await: dos peticiones
+    // simultáneas no pueden pasar ambas la comprobación anterior.
     activeStreams.add(id);
-    modelStarted(conversation.model);
-
-    let content = '';
-    let thinking = '';
-    let stats: Record<string, unknown> | null = null;
-    let finished = false;
-    let failure: string | null = null;
 
     try {
-      const stream = chatStream(
-        {
+      const models = await listModels().catch(() => null);
+      if (!models) throw new HttpError(503, 'Ollama no está disponible');
+      const modelInfo = models.find((m) => m.name === conversation.model);
+      if (!modelInfo) throw badRequest(`El modelo ${conversation.model} no está instalado`);
+
+      let userMessage: store.Message | null = null;
+      let title = conversation.title;
+
+      // Si la petición pide un documento, la respuesta se convierte en .docx/.pptx.
+      const explicitDocument = body.document !== undefined;
+      const docKind: DocumentKind | null =
+        body.document ??
+        detectDocumentKind(
+          body.regenerate
+            ? ([...store.listMessages(id)].reverse().find((m) => m.role === 'user')?.content ?? '')
+            : body.content ?? ''
+        );
+
+      if (body.regenerate) {
+        const previous = store.getLastAssistant(id);
+        const removed = previous ? store.listDocumentsForMessage(previous.id) : [];
+        store.deleteLastAssistant(id);
+        if (!store.hasUserMessages(id)) throw badRequest('No hay nada que regenerar');
+        removeDocumentFiles(removed);
+      } else {
+        userMessage = store.addMessage({
+          conversationId: id,
+          role: 'user',
+          content: body.content!.trim(),
+        });
+        if (!title) {
+          title = deriveTitle(body.content!);
+          store.updateConversation(id, user.id, { title });
+        }
+      }
+
+      const payloadMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = store
+        .listMessages(id)
+        .filter((m) => m.content.trim().length > 0)
+        .map((m) => ({ role: m.role, content: m.content }));
+
+      const lastContent = payloadMessages[payloadMessages.length - 1]?.content ?? '';
+      if (Math.ceil(lastContent.length / CHARS_PER_TOKEN) > Math.floor(conversation.numCtx * 0.9)) {
+        throw badRequest('El mensaje es demasiado largo para la ventana de contexto del modelo');
+      }
+
+      const systemPrompt = [
+        conversation.systemPrompt.trim(),
+        docKind ? documentInstruction(docKind) : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+
+      const context = fitToContext(payloadMessages, conversation.numCtx);
+      if (systemPrompt) {
+        context.unshift({ role: 'system', content: systemPrompt });
+      }
+
+      sseHeaders(reply);
+      const raw = reply.raw;
+      const send = makeSender(raw);
+
+      send('meta', { conversationId: id, userMessage, title, documentKind: docKind });
+
+      const controller = new AbortController();
+      const onClose = () => controller.abort();
+      raw.on('close', onClose);
+
+      const timeout = setTimeout(() => controller.abort(), config.streamTimeoutMs);
+
+      modelStarted(conversation.model);
+
+      let content = '';
+      let thinking = '';
+      let stats: Record<string, unknown> | null = null;
+      let finished = false;
+      let failure: string | null = null;
+
+      try {
+        const stream = chatStream(
+          {
+            model: conversation.model,
+            messages: context,
+            stream: true,
+            ...(modelInfo.capabilities.includes('thinking') ? { think: true } : {}),
+            options: { temperature: conversation.temperature, num_ctx: conversation.numCtx },
+          },
+          controller.signal
+        );
+
+        for await (const chunk of stream) {
+          if (chunk.error) throw new Error(chunk.error);
+
+          if (chunk.message?.thinking) {
+            thinking += chunk.message.thinking;
+            send('thinking', { text: chunk.message.thinking });
+          }
+          if (chunk.message?.content) {
+            content += chunk.message.content;
+            send('token', { text: chunk.message.content });
+          }
+          if (chunk.done) {
+            stats = pickStats(chunk);
+            finished = true;
+            break;
+          }
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          failure = err instanceof Error ? err.message : 'Error desconocido al hablar con Ollama';
+          send('error', { message: failure });
+        }
+      } finally {
+        clearTimeout(timeout);
+        raw.off('close', onClose);
+        modelFinished(conversation.model);
+      }
+
+      let assistant: store.Message | null = null;
+      if (content.trim() || thinking.trim()) {
+        assistant = store.addMessage({
+          conversationId: id,
+          role: 'assistant',
+          content: content.trim(),
+          thinking: thinking.trim(),
           model: conversation.model,
-          messages: context,
-          stream: true,
-          ...(modelInfo.capabilities.includes('thinking') ? { think: true } : {}),
-          options: { temperature: conversation.temperature, num_ctx: conversation.numCtx },
-        },
-        controller.signal
-      );
+          stats,
+          stopped: !finished,
+        });
+      }
 
-      for await (const chunk of stream) {
-        if (chunk.error) throw new Error(chunk.error);
+      let document: Awaited<ReturnType<typeof saveDocument>> | null = null;
+      let documentError: string | null = null;
 
-        if (chunk.message?.thinking) {
-          thinking += chunk.message.thinking;
-          send('thinking', { text: chunk.message.thinking });
-        }
-        if (chunk.message?.content) {
-          content += chunk.message.content;
-          send('token', { text: chunk.message.content });
-        }
-        if (chunk.done) {
-          stats = pickStats(chunk);
-          finished = true;
-          break;
+      if (assistant && docKind && finished && content.trim()) {
+        // Una detección automática no debe convertir respuestas triviales en archivos.
+        const worthDocument =
+          explicitDocument || content.trim().length >= 120 || /^#{1,6}\s/m.test(content);
+        if (worthDocument) {
+          try {
+            const fallbackTitle = title || conversation.title || 'Documento';
+            const docTitle =
+              docKind === 'docx'
+                ? docxTitle(content.trim(), fallbackTitle)
+                : pptxTitle(content.trim(), title || conversation.title || 'Presentación');
+
+            const buffer =
+              docKind === 'docx'
+                ? await buildDocx({
+                    markdown: content.trim(),
+                    title: docTitle,
+                    model: conversation.model,
+                  })
+                : await buildPptx({
+                    markdown: content.trim(),
+                    title: docTitle,
+                    model: conversation.model,
+                  });
+
+            document = saveDocument({
+              userId: user.id,
+              conversationId: id,
+              messageId: assistant.id,
+              kind: docKind,
+              buffer,
+              title: docTitle,
+            });
+          } catch (err) {
+            documentError =
+              'No se pudo generar el documento. El texto de la respuesta sí se guardó.';
+            req.log.error({ err }, 'document generation failed');
+          }
         }
       }
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        failure = err instanceof Error ? err.message : 'Error desconocido al hablar con Ollama';
-        send('error', { message: failure });
-      }
-    } finally {
-      clearTimeout(timeout);
-      raw.off('close', onClose);
-      activeStreams.delete(id);
-      modelFinished(conversation.model);
-    }
 
-    let assistant: store.Message | null = null;
-    if (content.trim() || thinking.trim()) {
-      assistant = store.addMessage({
-        conversationId: id,
-        role: 'assistant',
-        content: content.trim(),
-        thinking: thinking.trim(),
-        model: conversation.model,
+      send('done', {
+        message: assistant,
         stats,
         stopped: !finished,
+        title,
+        failed: failure,
+        document,
+        documentError,
       });
+
+      if (!raw.writableEnded) raw.end();
+      return reply;
+    } finally {
+      activeStreams.delete(id);
     }
-
-    let document: Awaited<ReturnType<typeof saveDocument>> | null = null;
-    let documentError: string | null = null;
-
-    if (assistant && docKind && finished && content.trim()) {
-      try {
-        const fallbackTitle = title || conversation.title || 'Documento';
-        const docTitle =
-          docKind === 'docx'
-            ? docxTitle(content.trim(), fallbackTitle)
-            : pptxTitle(content.trim(), title || conversation.title || 'Presentación');
-
-        const buffer =
-          docKind === 'docx'
-            ? await buildDocx({
-                markdown: content.trim(),
-                title: docTitle,
-                model: conversation.model,
-              })
-            : await buildPptx({
-                markdown: content.trim(),
-                title: docTitle,
-                model: conversation.model,
-              });
-
-        document = saveDocument({
-          userId: user.id,
-          conversationId: id,
-          messageId: assistant.id,
-          kind: docKind,
-          buffer,
-          title: docTitle,
-        });
-      } catch (err) {
-        documentError = 'No se pudo generar el documento. El texto de la respuesta sí se guardó.';
-        req.log.error({ err }, 'document generation failed');
-      }
-    }
-
-    send('done', {
-      message: assistant,
-      stats,
-      stopped: !finished,
-      title,
-      failed: failure,
-      document,
-      documentError,
-    });
-
-    if (!raw.writableEnded) raw.end();
-    return reply;
   });
 }

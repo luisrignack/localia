@@ -318,6 +318,13 @@ export function listMessages(conversationId: string): Message[] {
   return rows.map(mapMessage);
 }
 
+export function getMessageById(conversationId: string, messageId: string): Message | null {
+  const row = db
+    .prepare('SELECT * FROM messages WHERE id = ? AND conversation_id = ?')
+    .get(messageId, conversationId) as Record<string, unknown> | undefined;
+  return row ? mapMessage(row) : null;
+}
+
 export function addMessage(input: {
   conversationId: string;
   role: 'user' | 'assistant';
@@ -447,6 +454,10 @@ export function listDocumentsForMessage(messageId: string): DocumentRecord[] {
     .prepare('SELECT * FROM documents WHERE message_id = ? ORDER BY created_at ASC')
     .all(messageId) as Record<string, unknown>[];
   return rows.map(mapDocument);
+}
+
+export function deleteDocument(id: string): void {
+  db.prepare('DELETE FROM documents WHERE id = ?').run(id);
 }
 
 export function listDocumentsForUser(userId: string): DocumentRecord[] {

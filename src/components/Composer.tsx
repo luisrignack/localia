@@ -177,7 +177,9 @@ export default function Composer({
       <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-faint">
         <span>
           {modeLabel ? (
-            <span className="text-accent">Se generará un documento de {modeLabel} al enviar.</span>
+            <span className="text-accent">
+              La próxima respuesta se guardará como documento de {modeLabel}.
+            </span>
           ) : (
             hint
           )}
