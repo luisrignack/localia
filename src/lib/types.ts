@@ -52,7 +52,15 @@ export interface DocumentMeta {
   url: string;
 }
 
-export type AttachmentKind = 'txt' | 'docx' | 'xlsx' | 'pdf';
+export type AttachmentKind =
+  | 'txt'
+  | 'docx'
+  | 'xlsx'
+  | 'pdf'
+  | 'png'
+  | 'jpg'
+  | 'webp'
+  | 'gif';
 
 export interface AttachmentMeta {
   id: string;
@@ -62,6 +70,7 @@ export interface AttachmentMeta {
   chars: number;
   truncated: boolean;
   createdAt: string;
+  url: string | null;
 }
 
 export interface Message {

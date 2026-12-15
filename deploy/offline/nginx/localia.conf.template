@@ -43,7 +43,8 @@ server {
     ssl_stapling        off;  # La VM no tiene Internet para validar OCSP.
 
     server_tokens off;
-    client_max_body_size 4m;
+    # La app permite adjuntos de hasta 15 MB; se deja margen.
+    client_max_body_size 20m;
 
     # Opcional. Actívalo solo cuando el certificado y la CA interna sean
     # estables: HSTS impide saltarse el aviso de certificado en los clientes.

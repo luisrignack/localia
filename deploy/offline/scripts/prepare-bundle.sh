@@ -32,7 +32,7 @@ HTTP_PORT="${HTTP_PORT:-80}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 FORCE=0
 IPS=()
-MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat)
+MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat gemma4:12b-it-qat)
 
 usage() {
   cat <<'EOF'
@@ -42,7 +42,7 @@ Opciones:
   --domain NOMBRE    Nombre DNS del certificado y de Nginx (defecto: localia.lan)
   --ip IP            IP adicional del certificado (repetible)
   --version X.Y.Z    Etiqueta de la imagen de la app (defecto: package.json)
-  --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto los dos gemma4)
+  --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto e4b, e2b y 12b)
   --models-volume V  Reutiliza un volumen Docker de Ollama ya descargado
   --http-port N      Puerto HTTP publicado en la VM (defecto: 80)
   --https-port N     Puerto HTTPS publicado en la VM (defecto: 443; usa 8443 si está ocupado)
@@ -60,7 +60,7 @@ while [[ $# -gt 0 ]]; do
     --domain) DOMAIN="$2"; shift 2 ;;
     --ip) IPS+=("$2"); shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
-    --model) if [[ ${#MODELS[@]} -eq 2 && "${MODELS[0]}" == "gemma4:e4b-it-qat" && "${MODELS[1]}" == "gemma4:e2b-it-qat" ]]; then MODELS=(); fi; MODELS+=("$2"); shift 2 ;;
+    --model) if [[ ${#MODELS[@]} -eq 3 && "${MODELS[0]}" == "gemma4:e4b-it-qat" && "${MODELS[1]}" == "gemma4:e2b-it-qat" && "${MODELS[2]}" == "gemma4:12b-it-qat" ]]; then MODELS=(); fi; MODELS+=("$2"); shift 2 ;;
     --models-volume) MODELS_VOLUME="$2"; shift 2 ;;
     --http-port) HTTP_PORT="$2"; shift 2 ;;
     --https-port) HTTPS_PORT="$2"; shift 2 ;;

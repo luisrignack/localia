@@ -30,7 +30,8 @@ server {
     ssl_stapling        off;  # Sin Internet no se puede validar OCSP.
 
     server_tokens off;
-    client_max_body_size 4m;
+    # La app permite adjuntos de hasta 15 MB; se deja margen.
+    client_max_body_size 20m;
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;

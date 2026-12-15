@@ -6,12 +6,21 @@ import { badRequest, notFound } from '../errors.ts';
 import {
   attachmentKindFor,
   extractAttachmentText,
+  isImageKind,
   sniffAttachmentKind,
   MAX_ATTACHMENT_BYTES,
+  MAX_IMAGE_BYTES,
 } from '../documents/extract.ts';
 
 const querySchema = z.object({ name: z.string().trim().min(1).max(200) });
 const paramsSchema = z.object({ id: z.string().min(8).max(64) });
+
+const IMAGE_MIME: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
 
 export interface ClientAttachment {
   id: string;
@@ -21,6 +30,7 @@ export interface ClientAttachment {
   chars: number;
   truncated: boolean;
   createdAt: string;
+  url: string | null;
 }
 
 export function toClientAttachment(row: store.AttachmentRecord): ClientAttachment {
@@ -32,6 +42,7 @@ export function toClientAttachment(row: store.AttachmentRecord): ClientAttachmen
     chars: row.chars,
     truncated: row.truncated,
     createdAt: row.createdAt,
+    url: isImageKind(row.kind) ? `/api/attachments/${row.id}/content` : null,
   };
 }
 
@@ -50,16 +61,23 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
     async (req, reply) => {
       const { name } = querySchema.parse(req.query ?? {});
       const filename = cleanFilename(name);
+      const expectedKind = attachmentKindFor(filename);
 
-      if (!attachmentKindFor(filename)) {
-        throw badRequest('Formato no admitido. Usa .docx, .xlsx, .pdf o .txt');
+      if (!expectedKind) {
+        const ext = filename.includes('.') ? filename.slice(filename.lastIndexOf('.')).toLowerCase() : '(sin extensión)';
+        throw badRequest(
+          `Formato no admitido (${ext}). Usa .docx, .xlsx, .pdf, .txt o una imagen (.png, .jpg, .webp, .gif).`
+        );
       }
 
       const body = req.body;
       if (!Buffer.isBuffer(body)) throw badRequest('El archivo no se recibió correctamente');
       if (body.length === 0) throw badRequest('El archivo está vacío');
-      if (body.length > MAX_ATTACHMENT_BYTES) {
-        throw badRequest(`El archivo supera ${Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB`);
+
+      const maxBytes = isImageKind(expectedKind) ? MAX_IMAGE_BYTES : MAX_ATTACHMENT_BYTES;
+      if (body.length > maxBytes) {
+        const mb = Math.round(maxBytes / 1024 / 1024);
+        throw badRequest(`El archivo supera ${mb} MB`);
       }
 
       // Validación por contenido: la firma debe coincidir con la extensión.
@@ -73,8 +91,23 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
           detail: filename,
         });
         throw badRequest(
-          'El contenido del archivo no coincide con su tipo. Solo se aceptan .docx, .xlsx, .pdf o texto real.'
+          'El contenido del archivo no coincide con su tipo. Solo se aceptan .docx, .xlsx, .pdf, texto real o imágenes (.png, .jpg, .webp, .gif).'
         );
+      }
+
+      if (isImageKind(expectedKind)) {
+        const row = store.addAttachment({
+          userId: req.auth!.user.id,
+          filename,
+          kind: expectedKind,
+          bytes: body.length,
+          chars: 0,
+          truncated: false,
+          text: '',
+          imageData: body,
+        });
+        reply.code(201);
+        return { attachment: toClientAttachment(row) };
       }
 
       const extracted = await extractAttachmentText(filename, body);
@@ -93,6 +126,17 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
       return { attachment: toClientAttachment(row) };
     }
   );
+
+  // Sirve la imagen solo a su dueño autenticado.
+  app.get('/api/attachments/:id/content', { preHandler: authenticate }, async (req, reply) => {
+    const { id } = paramsSchema.parse(req.params);
+    const row = store.getAttachmentForUser(id, req.auth!.user.id);
+    if (!row || !row.imageData || !isImageKind(row.kind)) throw notFound('Archivo no encontrado');
+
+    reply.header('content-type', IMAGE_MIME[row.kind] ?? 'application/octet-stream');
+    reply.header('cache-control', 'private, no-store');
+    return row.imageData;
+  });
 
   app.delete('/api/attachments/:id', { preHandler: authenticate }, async (req, reply) => {
     const { id } = paramsSchema.parse(req.params);

@@ -325,8 +325,9 @@ export default function ChatPage({
         push('Máximo 5 archivos por mensaje', 'error');
         break;
       }
-      if (file.size > 15 * 1024 * 1024) {
-        push(`${file.name} supera los 15 MB`, 'error');
+      const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|jfif|webp|gif)$/i.test(file.name);
+      if (file.size > (isImage ? 10 * 1024 * 1024 : 15 * 1024 * 1024)) {
+        push(`${file.name} supera ${isImage ? 'los 10 MB' : 'los 15 MB'}`, 'error');
         continue;
       }
       setUploading((count) => count + 1);
@@ -356,9 +357,17 @@ export default function ChatPage({
   const send = async () => {
     const pending = attachments;
     const typed = input.trim();
-    const text = typed || (pending.length ? 'Analiza el archivo adjunto.' : '');
+    const hasOnlyImages = pending.length > 0 && pending.every((a) => a.kind === 'png' || a.kind === 'jpg' || a.kind === 'webp' || a.kind === 'gif');
+    const text = typed || (hasOnlyImages ? 'Mira esta imagen y dime qué ves.' : pending.length ? 'Analiza el archivo adjunto.' : '');
     if (!text || streaming || uploading > 0) return;
 
+    if (pending.some((a) => a.kind === 'png' || a.kind === 'jpg' || a.kind === 'webp' || a.kind === 'gif')) {
+      const active = models.find((m) => m.name === effectiveModelValue);
+      if (active && (active.capabilities ?? []).length > 0 && !active.capabilities.includes('vision')) {
+        push('El modelo seleccionado no puede ver imágenes. Cambia a un modelo con visión, como gemma4:e2b-it-qat.', 'error');
+        return;
+      }
+    }
     if (!models.length) {
       push('No hay modelos disponibles. Comprueba que Ollama esté activo.', 'error');
       return;

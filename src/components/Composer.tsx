@@ -15,11 +15,18 @@ import type { AttachmentMeta } from '../lib/types.ts';
 
 export type DocumentMode = 'docx' | 'pptx' | null;
 
-const ACCEPT = '.txt,.md,.csv,.tsv,.json,.log,.docx,.xlsx,.pdf';
+const ACCEPT = '.txt,.md,.csv,.tsv,.json,.log,.docx,.xlsx,.pdf,.png,.jpg,.jpeg,.jfif,.webp,.gif';
+
+const IMAGE_KINDS = new Set<AttachmentMeta['kind']>(['png', 'jpg', 'webp', 'gif']);
+
+export function isImageAttachment(attachment: AttachmentMeta): boolean {
+  return IMAGE_KINDS.has(attachment.kind);
+}
 
 function attachmentIcon(kind: AttachmentMeta['kind']) {
   if (kind === 'docx') return <FileText size={13} />;
   if (kind === 'xlsx') return <FileSpreadsheet size={13} />;
+  if (IMAGE_KINDS.has(kind)) return <FileText size={13} />;
   return <FileText size={13} />;
 }
 
@@ -30,6 +37,7 @@ function AttachmentChip({
   attachment: AttachmentMeta;
   onRemove: () => void;
 }) {
+  const isImage = IMAGE_KINDS.has(attachment.kind) && Boolean(attachment.url);
   return (
     <span
       className="inline-flex max-w-[240px] items-center gap-1.5 rounded-lg border border-line bg-surface-2 py-1 pl-2 pr-1 text-[11.5px] text-ink-soft"
@@ -39,9 +47,13 @@ function AttachmentChip({
           : `${attachment.filename} · ${formatBytes(attachment.bytes)}`
       }
     >
-      <span className="text-faint" aria-hidden="true">
-        {attachmentIcon(attachment.kind)}
-      </span>
+      {isImage ? (
+        <img src={attachment.url!} alt="" className="h-6 w-6 shrink-0 rounded object-cover" />
+      ) : (
+        <span className="text-faint" aria-hidden="true">
+          {attachmentIcon(attachment.kind)}
+        </span>
+      )}
       <span className="truncate">{attachment.filename}</span>
       <span className="shrink-0 text-faint">{formatBytes(attachment.bytes)}</span>
       <button
@@ -140,8 +152,9 @@ export default function Composer({
 
   const busy = streaming || Boolean(disabled) || uploading;
 
+  const canSend = Boolean(value.trim()) || attachments.length > 0;
   const submit = () => {
-    if (!value.trim() || busy) return;
+    if (!canSend || busy) return;
     onSend();
   };
 
@@ -192,8 +205,8 @@ export default function Composer({
                 onClick={() => fileRef.current?.click()}
                 disabled={streaming || Boolean(disabled) || uploading}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-[11.5px] font-medium text-muted transition hover:border-cyan/50 hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
-                title="Adjuntar un documento (.docx, .xlsx, .pdf, .txt)"
-                aria-label="Adjuntar documento"
+                title="Adjuntar un documento o una imagen (.docx, .xlsx, .pdf, .txt, .png, .jpg)"
+                aria-label="Adjuntar documento o imagen"
               >
                 {uploading ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
                 <span className="hidden sm:inline">Adjuntar</span>
@@ -240,6 +253,12 @@ export default function Composer({
         )}
 
         <div className="flex items-end gap-2 pl-2.5">
+          <img
+            src="/brand/artificial-intelligence.gif"
+            alt=""
+            aria-hidden="true"
+            className="mb-1.5 h-8 w-8 shrink-0 select-none rounded-full object-cover"
+          />
           <textarea
             ref={textareaRef}
             value={value}
@@ -266,7 +285,7 @@ export default function Composer({
             <button
               type="button"
               onClick={submit}
-              disabled={!value.trim() || busy}
+              disabled={!canSend || busy}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-on-accent transition hover:bg-accent-hover disabled:bg-surface-3 disabled:text-faint"
               aria-label={modeLabel ? `Generar documento de ${modeLabel}` : 'Enviar mensaje'}
               title={modeLabel ? `Generar documento de ${modeLabel} (Enter)` : 'Enviar (Enter)'}

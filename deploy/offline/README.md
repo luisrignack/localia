@@ -3,6 +3,10 @@
 Guía para mover IA Local, Ollama, sus modelos y los datos a una VM aislada,
 publicando la interfaz por HTTPS con un contenedor de Nginx.
 
+> **Regla de oro:** cada vez que se haga un cambio en la versión de desarrollo,
+> hay que actualizar también esta carpeta (`deploy/offline/`) para que el
+> despliegue siga igual que la versión en desarrollo.
+
 La idea es **preparar todo en una máquina con Internet** (imágenes Docker,
 modelos, certificados y copia de datos) y en la VM aislada solo **cargar y
 arrancar**. En la VM no se ejecuta `npm install`, `npm run build` ni
@@ -22,7 +26,8 @@ arrancar**. En la VM no se ejecuta `npm install`, `npm run build` ni
 scp -r deploy/offline/bundle usuario@10.0.0.50:/opt/localia-offline
 ```
 
-**En la VM aislada** (con Docker y Docker Compose v2 ya instalados):
+**En la VM aislada** (con Docker y Docker Compose v2 ya instalados; `curl` es
+opcional, sirve para comprobar la salud al final):
 
 ```bash
 cd /opt/localia-offline
@@ -51,10 +56,16 @@ los valores deben coincidir con el DNS/host que usarán los usuarios.
 | `docker-compose.yml` | App + Ollama + Nginx, sin publicar puertos internos. |
 | `nginx/localia.conf.template` | TLS, redirect con puerto alternativo, proxy SSE y conservación del `Host`. |
 | `localia.env.example` | Variables de la aplicación; se copia a `localia.env`. |
-| `native/` | Unidad systemd y ejemplo de Nginx del sistema para la opción sin Docker (se genera en el paquete). |
+| `native/` | Unidad systemd y ejemplo de Nginx del sistema para la opción sin Docker (se copia al paquete como referencia; la instalación automática usa Docker). |
 
 El paquete generado (`deploy/offline/bundle/`) contiene además las imágenes
 Docker, los modelos, la copia de datos, los certificados y `SHA256SUMS`.
+
+**Importante:** el paquete incluye datos sensibles (`localia-data.tar` con la
+base de datos, usuarios, mensajes y documentos), puede incluir `localia.env`
+con la contraseña LDAP y siempre incluye `certs/tls.key`. No lo publiques ni
+lo copies a equipos no confiables. La clave `ca.key` se queda en
+`deploy/offline/certs/` y no se copia al paquete.
 
 ---
 

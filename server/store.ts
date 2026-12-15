@@ -72,7 +72,15 @@ export interface DocumentRecord {
   createdAt: string;
 }
 
-export type AttachmentKind = 'txt' | 'docx' | 'xlsx' | 'pdf';
+export type AttachmentKind =
+  | 'txt'
+  | 'docx'
+  | 'xlsx'
+  | 'pdf'
+  | 'png'
+  | 'jpg'
+  | 'webp'
+  | 'gif';
 
 export interface AttachmentRecord {
   id: string;
@@ -85,6 +93,7 @@ export interface AttachmentRecord {
   chars: number;
   truncated: boolean;
   text: string;
+  imageData: Buffer | null;
   createdAt: string;
 }
 
@@ -807,6 +816,7 @@ const mapAttachment = (row: Record<string, unknown>): AttachmentRecord => ({
   chars: Number(row.chars),
   truncated: Number(row.truncated) === 1,
   text: String(row.text),
+  imageData: row.image_data ? Buffer.from(row.image_data as Uint8Array) : null,
   createdAt: String(row.created_at),
 });
 
@@ -818,11 +828,12 @@ export function addAttachment(input: {
   chars: number;
   truncated: boolean;
   text: string;
+  imageData?: Buffer | null;
 }): AttachmentRecord {
   const id = uid();
   db.prepare(
-    `INSERT INTO attachments (id, user_id, filename, kind, bytes, chars, truncated, text, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO attachments (id, user_id, filename, kind, bytes, chars, truncated, text, image_data, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     input.userId,
@@ -832,6 +843,7 @@ export function addAttachment(input: {
     input.chars,
     input.truncated ? 1 : 0,
     input.text,
+    input.imageData ?? null,
     nowIso()
   );
   return getAttachmentById(id)!;

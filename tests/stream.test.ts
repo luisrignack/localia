@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 // Ollama de mentira: responde a /api/tags, /api/ps, /api/version y /api/chat.
 // Permite probar el streaming SSE sin un modelo real.
 const calls: string[] = [];
+const chatPayloads: any[] = [];
 
 const ollama = createServer((req, res) => {
   calls.push(`${req.method} ${req.url}`);
@@ -29,7 +30,7 @@ const ollama = createServer((req, res) => {
             modified_at: '2026-01-01T00:00:00Z',
             size: 1024,
             details: { parameter_size: '2B', quantization_level: 'Q4' },
-            capabilities: ['completion', 'thinking'],
+            capabilities: ['completion', 'thinking', 'vision'],
           },
         ],
       })
@@ -44,12 +45,23 @@ const ollama = createServer((req, res) => {
   }
 
   if (req.url === '/api/chat') {
-    req.resume();
-    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
-    res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'pienso' } }) + '\n');
-    res.write(JSON.stringify({ message: { role: 'assistant', content: '# Título\n\n' } }) + '\n');
-    res.write(JSON.stringify({ message: { role: 'assistant', content: 'Texto de respuesta.' } }) + '\n');
-    res.end(JSON.stringify({ done: true, done_reason: 'stop', eval_count: 3 }) + '\n');
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      try {
+        chatPayloads.push(JSON.parse(body));
+      } catch {
+        chatPayloads.push(null);
+      }
+      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'pienso' } }) + '\n');
+      res.write(JSON.stringify({ message: { role: 'assistant', content: '# Título\n\n' } }) + '\n');
+      res.write(JSON.stringify({ message: { role: 'assistant', content: 'Texto de respuesta.' } }) + '\n');
+      res.end(JSON.stringify({ done: true, done_reason: 'stop', eval_count: 3 }) + '\n');
+    });
     return;
   }
 
@@ -210,4 +222,53 @@ test('la versión de Ollama se cachea entre peticiones', async () => {
 
   const after = calls.filter((call) => call.includes('/api/version')).length;
   assert.equal(after - before, 0, 'no se repite la consulta dentro del TTL');
+});
+
+test('sube una imagen, la sirve al dueño y la envía a Ollama como images', async () => {
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 1]);
+
+  const fake = await app.inject({
+    method: 'POST',
+    url: '/api/attachments?name=falsa.png',
+    headers: { ...headers, 'content-type': 'application/octet-stream' },
+    payload: Buffer.from('esto no es una imagen'),
+  });
+  assert.equal(fake.statusCode, 400, fake.body);
+
+  const uploaded = await app.inject({
+    method: 'POST',
+    url: '/api/attachments?name=foto.png',
+    headers: { ...headers, 'content-type': 'application/octet-stream' },
+    payload: png,
+  });
+  assert.equal(uploaded.statusCode, 201, uploaded.body);
+  const attachment = json(uploaded).attachment;
+  assert.equal(attachment.kind, 'png');
+  assert.equal(attachment.url, `/api/attachments/${attachment.id}/content`);
+
+  const content = await app.inject({
+    method: 'GET',
+    url: attachment.url,
+    headers: { cookie: cookies },
+  });
+  assert.equal(content.statusCode, 200);
+  assert.match(String(content.headers['content-type']), /image\/png/);
+  assert.equal(content.rawPayload[0], 137);
+
+  chatPayloads.length = 0;
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversationId}/messages`,
+    headers,
+    payload: { content: '¿Qué ves?', attachmentIds: [attachment.id] },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+
+  const payload = chatPayloads.find((item) => item?.messages?.some((m: any) => Array.isArray(m.images)));
+  assert.ok(payload, 'la petición a Ollama debe llevar imágenes');
+  const userMsg = payload.messages.find((m: any) => Array.isArray(m.images));
+  assert.equal(userMsg.role, 'user');
+  assert.equal(userMsg.images.length, 1);
+  assert.equal(userMsg.images[0], png.toString('base64'));
+  assert.match(userMsg.content, /Imagen adjunta/);
 });

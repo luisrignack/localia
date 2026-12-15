@@ -13,9 +13,35 @@ export const MAX_ATTACHMENT_CHARS = 200_000;
 const MAX_SHEET_ROWS = 1_000;
 const MAX_SHEET_COLUMNS = 40;
 
-export type AttachmentKind = 'txt' | 'docx' | 'xlsx' | 'pdf';
+export type AttachmentKind =
+  | 'txt'
+  | 'docx'
+  | 'xlsx'
+  | 'pdf'
+  | 'png'
+  | 'jpg'
+  | 'webp'
+  | 'gif';
 
-export const ATTACHMENT_KINDS: AttachmentKind[] = ['txt', 'docx', 'xlsx', 'pdf'];
+export const ATTACHMENT_KINDS: AttachmentKind[] = [
+  'txt',
+  'docx',
+  'xlsx',
+  'pdf',
+  'png',
+  'jpg',
+  'webp',
+  'gif',
+];
+
+export const IMAGE_KINDS = new Set<AttachmentKind>(['png', 'jpg', 'webp', 'gif']);
+
+export function isImageKind(kind: AttachmentKind): boolean {
+  return IMAGE_KINDS.has(kind);
+}
+
+/** Tamaño máximo de una imagen (antes de convertirla a base64). */
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /** Extensiones de texto plano admitidas. */
 const TEXT_EXTENSIONS = new Set([
@@ -33,14 +59,54 @@ const TEXT_EXTENSIONS = new Set([
   '.ini',
 ]);
 
-export const ATTACHMENT_ACCEPT = '.txt,.md,.csv,.tsv,.json,.log,.docx,.xlsx,.pdf';
+export const ATTACHMENT_ACCEPT =
+  '.txt,.md,.csv,.tsv,.json,.log,.docx,.xlsx,.pdf,.png,.jpg,.jpeg,.jfif,.webp,.gif';
 
 export function attachmentKindFor(filename: string): AttachmentKind | null {
   const ext = extname(filename).toLowerCase();
   if (ext === '.docx') return 'docx';
   if (ext === '.xlsx') return 'xlsx';
   if (ext === '.pdf') return 'pdf';
+  if (ext === '.png') return 'png';
+  if (ext === '.jpg' || ext === '.jpeg' || ext === '.jfif') return 'jpg';
+  if (ext === '.webp') return 'webp';
+  if (ext === '.gif') return 'gif';
   if (TEXT_EXTENSIONS.has(ext)) return 'txt';
+  return null;
+}
+
+/** Firma real de una imagen, según sus primeros bytes. */
+function sniffImageKind(buffer: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
+  if (
+    buffer.length >= 8 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'jpg';
+  }
+  if (
+    buffer.length >= 12 &&
+    buffer.subarray(0, 4).toString('latin1') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('latin1') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  if (
+    buffer.length >= 6 &&
+    (buffer.subarray(0, 6).toString('latin1') === 'GIF87a' ||
+      buffer.subarray(0, 6).toString('latin1') === 'GIF89a')
+  ) {
+    return 'gif';
+  }
   return null;
 }
 
@@ -54,8 +120,13 @@ export function attachmentKindFor(filename: string): AttachmentKind | null {
  * - Texto: sin bytes de control raros y decodificable como texto.
  */
 export function sniffAttachmentKind(filename: string, buffer: Buffer): AttachmentKind | null {
-  const expected = attachmentKindFor(filename);
+    const expected = attachmentKindFor(filename);
   if (!expected || buffer.length === 0) return null;
+
+  if (isImageKind(expected)) {
+    const detected = sniffImageKind(buffer);
+    return detected === expected ? expected : null;
+  }
 
   if (expected === 'pdf') {
     return buffer.subarray(0, 5).toString('latin1') === '%PDF-' ? 'pdf' : null;
@@ -92,6 +163,7 @@ export function attachmentLabel(kind: AttachmentKind): string {
   if (kind === 'docx') return 'Word';
   if (kind === 'xlsx') return 'Excel';
   if (kind === 'pdf') return 'PDF';
+  if (isImageKind(kind)) return 'Imagen';
   return 'Texto';
 }
 

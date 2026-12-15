@@ -70,6 +70,8 @@ Certificados locales con `mkcert` o Let's Encrypt (si el dominio resuelve en tu 
 
 Hay un kit completo en [`deploy/offline/`](deploy/offline/README.md) para migrar la aplicación, Ollama, los modelos y los datos a una VM aislada, publicando por HTTPS con Nginx en un contenedor. Incluye `docker-compose.yml`, configuración de Nginx, generación de una CA interna y dos scripts: `scripts/prepare-bundle.sh` arma el paquete completo en una máquina con Internet e `install.sh` lo instala en la VM sin red.
 
+**Regla de oro:** cada vez que se haga un cambio en la versión de desarrollo, hay que actualizar también `deploy/offline/` (plantillas, scripts, compose, README y ejemplos) para que el despliegue siga igual que la versión en desarrollo.
+
 En resumen: se construyen las imágenes y se descargan los modelos en una máquina con Internet; se transfieren las imágenes (`docker save`/`docker load`), los modelos, la copia consistente de `data/` y los certificados; y en la VM solo se cargan y se arrancan. La app y Ollama no publican puertos: solo Nginx expone los puertos configurados (80/443 por defecto).
 
 ## Variables de entorno

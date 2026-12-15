@@ -108,14 +108,25 @@ function DocumentCard({ document }: { document: DocumentMeta }) {
 
 export function UserMessageItem({ message }: { message: Message }) {
   const files = message.attachments ?? [];
+  const images = files.filter((file) => (file.kind === 'png' || file.kind === 'jpg' || file.kind === 'webp' || file.kind === 'gif') && file.url);
+  const docs = files.filter((file) => !images.includes(file));
 
   return (
     <div className="anim-in flex justify-end py-3">
       <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[16px] rounded-br-[6px] border border-line bg-surface-2 px-4 py-2.5 text-[14.5px] text-ink">
+        {images.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-2">
+            {images.map((file) => (
+              <a key={file.id} href={file.url!} target="_blank" rel="noreferrer" title={file.filename}>
+                <img src={file.url!} alt={file.filename} className="max-h-64 max-w-full rounded-lg object-contain" />
+              </a>
+            ))}
+          </div>
+        )}
         {message.content}
-        {files.length > 0 && (
+        {docs.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
-            {files.map((file) => (
+            {docs.map((file) => (
               <span
                 key={file.id}
                 className="inline-flex max-w-[230px] items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[11.5px] font-normal text-muted"

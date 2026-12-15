@@ -69,7 +69,6 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at DESC);
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
-  CREATE INDEX IF NOT EXISTS idx_sessions_idle ON sessions(last_seen_at);
 
   -- Ajustes globales (pares clave/valor). Por ahora solo guarda el modelo
   -- que usan los usuarios comunes (clave 'default_model').
@@ -94,20 +93,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_documents_msg ON documents(message_id);
   CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
 
-  -- Archivos que sube el usuario para analizarlos. Se guarda solo el texto
-  -- extraído: el archivo original no se conserva. Sin mensaje todavía,
-  -- conversation_id y message_id son NULL y la fila se borra si se abandona.
+  -- Archivos que sube el usuario para analizarlos. Documentos: se guarda
+  -- solo el texto extraído. Imágenes: se guardan los bytes para enviarlos
+  -- al modelo de visión. Sin mensaje todavía, conversation_id y message_id
+  -- son NULL y la fila se borra si se abandona.
   CREATE TABLE IF NOT EXISTS attachments (
     id              TEXT PRIMARY KEY,
     user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE,
     message_id      TEXT REFERENCES messages(id) ON DELETE CASCADE,
     filename        TEXT NOT NULL,
-    kind            TEXT NOT NULL CHECK (kind IN ('txt','docx','xlsx','pdf')),
+    kind            TEXT NOT NULL CHECK (kind IN ('txt','docx','xlsx','pdf','png','jpg','webp','gif')),
     bytes           INTEGER NOT NULL,
     chars           INTEGER NOT NULL,
     truncated       INTEGER NOT NULL DEFAULT 0,
     text            TEXT NOT NULL,
+    image_data      BLOB,
     created_at      TEXT NOT NULL
   );
 
@@ -190,6 +191,39 @@ const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all() as Array<
 if (!sessionColumns.some((column) => column.name === 'last_seen_at')) {
   db.exec('ALTER TABLE sessions ADD COLUMN last_seen_at TEXT');
   db.prepare('UPDATE sessions SET last_seen_at = ? WHERE last_seen_at IS NULL').run(new Date().toISOString());
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_sessions_idle ON sessions(last_seen_at)');
+
+// Migración: adjuntos con imagen. La tabla antigua solo aceptaba documentos
+// (CHECK de kind) y no tenía la columna image_data. Se reconstruye la tabla
+// para ampliar el CHECK y conservar los datos.
+const attachmentColumns = db.prepare('PRAGMA table_info(attachments)').all() as Array<{ name: string }>;
+if (attachmentColumns.length > 0 && !attachmentColumns.some((column) => column.name === 'image_data')) {
+  db.exec(`
+    BEGIN IMMEDIATE;
+    CREATE TABLE attachments_new (
+      id              TEXT PRIMARY KEY,
+      user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE,
+      message_id      TEXT REFERENCES messages(id) ON DELETE CASCADE,
+      filename        TEXT NOT NULL,
+      kind            TEXT NOT NULL CHECK (kind IN ('txt','docx','xlsx','pdf','png','jpg','webp','gif')),
+      bytes           INTEGER NOT NULL,
+      chars           INTEGER NOT NULL,
+      truncated       INTEGER NOT NULL DEFAULT 0,
+      text            TEXT NOT NULL,
+      image_data      BLOB,
+      created_at      TEXT NOT NULL
+    );
+    INSERT INTO attachments_new (id, user_id, conversation_id, message_id, filename, kind, bytes, chars, truncated, text, image_data, created_at)
+      SELECT id, user_id, conversation_id, message_id, filename, kind, bytes, chars, truncated, text, NULL, created_at FROM attachments;
+    DROP TABLE attachments;
+    ALTER TABLE attachments_new RENAME TO attachments;
+    CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_id);
+    CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(message_id);
+    CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id);
+    COMMIT;
+  `);
 }
 
 export const nowIso = (): string => new Date().toISOString();

@@ -158,12 +158,14 @@ if command -v curl >/dev/null; then
     fi
     sleep 2
   done
-fi
-
-if [[ "$READY" -eq 1 ]]; then
-  echo "    Aplicación disponible en $HTTPS_URL"
+  if [[ "$READY" -eq 1 ]]; then
+    echo "    Aplicación disponible en $HTTPS_URL"
+  else
+    echo "    Aún no responde. Revisa: docker compose logs --tail=100 localia nginx ollama"
+  fi
 else
-  echo "    Aún no responde. Revisa: docker compose logs --tail=100 localia nginx ollama"
+  echo "    curl no está instalado; no se pudo comprobar la salud automáticamente."
+  echo "    Comprueba a mano: https://$DOMAIN$HTTPS_PORT_SUFFIX/api/health"
 fi
 
 echo
