@@ -44,6 +44,50 @@ export function attachmentKindFor(filename: string): AttachmentKind | null {
   return null;
 }
 
+/**
+ * Tipo real según el contenido (firma), no según el nombre. El nombre lo
+ * pone el usuario y puede mentir (por ejemplo, `foto.pdf` con bytes de un
+ * ejecutable). Se acepta solo si la firma coincide con la extensión.
+ * - PDF: empieza por `%PDF-`
+ * - DOCX/XLSX: son paquetes ZIP (`PK\x03\x04`); se distingue por la entrada
+ *   `[Content_Types].xml` que todo paquete Open XML trae.
+ * - Texto: sin bytes de control raros y decodificable como texto.
+ */
+export function sniffAttachmentKind(filename: string, buffer: Buffer): AttachmentKind | null {
+  const expected = attachmentKindFor(filename);
+  if (!expected || buffer.length === 0) return null;
+
+  if (expected === 'pdf') {
+    return buffer.subarray(0, 5).toString('latin1') === '%PDF-' ? 'pdf' : null;
+  }
+
+  const isZip =
+    buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+  if (expected === 'docx' || expected === 'xlsx') {
+    if (!isZip) return null;
+    // El paquete debe contener [Content_Types].xml; si no, no es OOXML.
+    const head = buffer.subarray(0, Math.min(buffer.length, 124 * 1024)).toString('latin1');
+    if (!head.includes('[Content_Types].xml')) return null;
+    return expected;
+  }
+
+  // Texto plano: rechaza binarios con muchos bytes NUL o de control.
+  if (isZip || (buffer.length >= 4 && buffer.subarray(0, 4).toString('latin1') === '%PDF')) return null;
+  const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
+  let suspicious = 0;
+  for (const byte of sample) {
+    if (byte === 0) return null;
+    if (byte < 0x09 || (byte > 0x0d && byte < 0x20) || byte === 0x7f) suspicious += 1;
+  }
+  if (suspicious > sample.length * 0.05) return null;
+  try {
+    decodeText(buffer);
+  } catch {
+    return null;
+  }
+  return 'txt';
+}
+
 export function attachmentLabel(kind: AttachmentKind): string {
   if (kind === 'docx') return 'Word';
   if (kind === 'xlsx') return 'Excel';
@@ -141,8 +185,12 @@ export async function extractAttachmentText(
   filename: string,
   buffer: Buffer
 ): Promise<ExtractedAttachment> {
-  const kind = attachmentKindFor(filename);
-  if (!kind) throw new Error('Formato no admitido. Usa .docx, .xlsx, .pdf o .txt');
+  const kind = sniffAttachmentKind(filename, buffer);
+  if (!kind || !attachmentKindFor(filename)) {
+    throw new Error(
+      'El contenido del archivo no coincide con su extensión. Puede ser un archivo dañado o de otro tipo.'
+    );
+  }
 
   if (buffer.length === 0) throw new Error('El archivo está vacío');
 

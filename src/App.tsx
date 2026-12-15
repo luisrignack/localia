@@ -26,6 +26,7 @@ export default function App() {
     version: null,
   });
   const [prompts, setPrompts] = useState<PromptCard[]>([]);
+  const [authMessage, setAuthMessage] = useState('');
   const promptUserRef = useRef<string | null>(null);
 
   // Cada entrada al sistema avanza el cursor de sugerencias del usuario.
@@ -64,7 +65,11 @@ export default function App() {
 
   useEffect(() => {
     const onUnauthorized = () => {
-      setState((current) => ({ ...current, user: null }));
+      setState((current) => {
+        // Solo muestra el mensaje si había una sesión activa.
+        if (current.user) setAuthMessage('Tu sesión se cerró. Vuelve a entrar.');
+        return { ...current, user: null };
+      });
       leave();
     };
     window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
@@ -99,7 +104,9 @@ export default function App() {
       <LoginPage
         setup={state.setup}
         version={state.version}
+        notice={authMessage}
         onAuthenticated={(user) => {
+          setAuthMessage('');
           setState((current) => ({ ...current, user, setup: false }));
           enter(user);
         }}

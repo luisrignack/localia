@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { config } from './config.ts';
 
 mkdirSync(config.dataDir, { recursive: true });
@@ -24,6 +24,7 @@ db.exec(`
     role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
     source        TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local','ldap')),
     email         TEXT,
+    disabled_at   TEXT,
     created_at    TEXT NOT NULL,
     last_login_at TEXT
   );
@@ -33,6 +34,7 @@ db.exec(`
     user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
+    last_seen_at TEXT,
     ip         TEXT,
     user_agent TEXT
   );
@@ -67,6 +69,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at DESC);
   CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_sessions_exp ON sessions(expires_at);
+  CREATE INDEX IF NOT EXISTS idx_sessions_idle ON sessions(last_seen_at);
+
+  -- Ajustes globales (pares clave/valor). Por ahora solo guarda el modelo
+  -- que usan los usuarios comunes (clave 'default_model').
+  CREATE TABLE IF NOT EXISTS app_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 
   CREATE TABLE IF NOT EXISTS documents (
     id              TEXT PRIMARY KEY,
@@ -103,6 +114,33 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_id);
   CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(message_id);
   CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id);
+
+  -- Intentos fallidos de inicio de sesión. La clave es el nombre de usuario
+  -- en minúsculas: al llegar a LOGIN_MAX_FAILS se fija locked_until.
+  CREATE TABLE IF NOT EXISTS login_attempts (
+    username     TEXT PRIMARY KEY,
+    fails        INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT,
+    updated_at   TEXT NOT NULL
+  );
+
+  -- Registro de hechos de seguridad para el administrador. Nunca guarda
+  -- contraseñas ni tokens: solo quién, qué, cuándo y desde dónde.
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id              TEXT PRIMARY KEY,
+    created_at      TEXT NOT NULL,
+    actor_user_id   TEXT,
+    actor_username  TEXT,
+    event           TEXT NOT NULL,
+    target_user_id  TEXT,
+    target_username TEXT,
+    ip              TEXT,
+    user_agent      TEXT,
+    detail          TEXT
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_event ON audit_log(event, created_at DESC);
 `);
 
 // Migración: enlaces públicos para compartir conversaciones.
@@ -112,14 +150,46 @@ if (!conversationColumns.some((column) => column.name === 'share_token')) {
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_share ON conversations(share_token);');
 
-// Migración: cuentas locales y cuentas autenticadas por LDAP. Las cuentas
-// LDAP no tienen contraseña local y su correo viene del directorio.
+// Migración: el enlace público se guarda como hash (SHA-256) con fecha de
+// vencimiento. Los tokens antiguos en texto claro se convierten a hash y
+// se borra el texto; nunca se vuelve a guardar el token en la base.
+const shareHashOf = (value: string): string => createHash('sha256').update(value).digest('hex');
+if (!conversationColumns.some((column) => column.name === 'share_token_hash')) {
+  db.exec('ALTER TABLE conversations ADD COLUMN share_token_hash TEXT');
+}
+if (!conversationColumns.some((column) => column.name === 'share_expires_at')) {
+  db.exec('ALTER TABLE conversations ADD COLUMN share_expires_at TEXT');
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_share_hash ON conversations(share_token_hash);');
+const legacyShares = db
+  .prepare('SELECT id, share_token FROM conversations WHERE share_token IS NOT NULL AND share_token_hash IS NULL')
+  .all() as Array<{ id: string; share_token: string }>;
+if (legacyShares.length) {
+  const legacyExpiry = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  const fix = db.prepare(
+    'UPDATE conversations SET share_token_hash = ?, share_expires_at = ?, share_token = NULL WHERE id = ?'
+  );
+  for (const row of legacyShares) fix.run(shareHashOf(row.share_token), legacyExpiry, row.id);
+}
+
+// Migración: cuentas desactivadas por un administrador (disabled_at).
 const userColumns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
 if (!userColumns.some((column) => column.name === 'source')) {
   db.exec("ALTER TABLE users ADD COLUMN source TEXT NOT NULL DEFAULT 'local'");
 }
 if (!userColumns.some((column) => column.name === 'email')) {
   db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+}
+if (!userColumns.some((column) => column.name === 'disabled_at')) {
+  db.exec('ALTER TABLE users ADD COLUMN disabled_at TEXT');
+}
+
+// Migración: última actividad de la sesión, para cerrar por inactividad.
+// Las sesiones viejas reciben de gracia el momento de la migración.
+const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all() as Array<{ name: string }>;
+if (!sessionColumns.some((column) => column.name === 'last_seen_at')) {
+  db.exec('ALTER TABLE sessions ADD COLUMN last_seen_at TEXT');
+  db.prepare('UPDATE sessions SET last_seen_at = ? WHERE last_seen_at IS NULL').run(new Date().toISOString());
 }
 
 export const nowIso = (): string => new Date().toISOString();

@@ -11,6 +11,7 @@ export interface UserRow {
   role: Role;
   source: AuthSource;
   email: string | null;
+  disabled_at?: string | null;
   created_at: string;
   last_login_at: string | null;
 }
@@ -22,8 +23,13 @@ export interface PublicUser {
   role: Role;
   source: AuthSource;
   email: string | null;
+  disabled: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Si la cuenta está bloqueada por fallos, fecha/hora en que termina el bloqueo. */
+  lockedUntil: string | null;
+  /** Última vez que se bloqueó la cuenta por fallos (registro de seguridad). */
+  lastLockAt: string | null;
 }
 
 export interface Conversation {
@@ -35,6 +41,8 @@ export interface Conversation {
   numCtx: number;
   pinned: boolean;
   shareToken: string | null;
+  /** Fecha de vencimiento del enlace público activo; null si no hay enlace. */
+  shareExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
   preview?: string;
@@ -87,8 +95,11 @@ const toPublicUser = (row: UserRow): PublicUser => ({
   role: row.role,
   source: row.source === 'ldap' ? 'ldap' : 'local',
   email: row.email ?? null,
+  disabled: Boolean(row.disabled_at),
   createdAt: row.created_at,
   lastLoginAt: row.last_login_at,
+  lockedUntil: null,
+  lastLockAt: null,
 });
 
 /* ------------------------------------------------------------------ */
@@ -161,7 +172,12 @@ export function upsertLdapUser(input: {
 
 export function getUserById(id: string): PublicUser | null {
   const row = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined;
-  return row ? toPublicUser(row) : null;
+  if (!row) return null;
+  const user = toPublicUser(row);
+  const lock = getLoginLockInfo(row.username);
+  user.lockedUntil = lock.lockedUntil;
+  user.lastLockAt = lock.lastLockAt;
+  return user;
 }
 
 export function findUserByUsername(username: string): UserRow | null {
@@ -170,7 +186,13 @@ export function findUserByUsername(username: string): UserRow | null {
 
 export function listUsers(): PublicUser[] {
   const rows = db.prepare('SELECT * FROM users ORDER BY created_at ASC').all() as unknown as UserRow[];
-  return rows.map(toPublicUser);
+  return rows.map((row) => {
+    const user = toPublicUser(row);
+    const lock = getLoginLockInfo(row.username);
+    user.lockedUntil = lock.lockedUntil;
+    user.lastLockAt = lock.lastLockAt;
+    return user;
+  });
 }
 
 export function touchLogin(id: string): void {
@@ -189,6 +211,178 @@ export function deleteUser(id: string): void {
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
 }
 
+/** Activa o desactiva una cuenta. Al desactivar se cierran sus sesiones. */
+export function setUserDisabled(id: string, disabled: boolean): PublicUser | null {
+  db.prepare('UPDATE users SET disabled_at = ? WHERE id = ?').run(disabled ? nowIso() : null, id);
+  if (disabled) deleteUserSessions(id);
+  return getUserById(id);
+}
+
+/* ------------------------------------------------------------------ */
+/* Registro de hechos de seguridad (auditoría)                        */
+/* ------------------------------------------------------------------ */
+
+export type AuditEvent =
+  | 'login_ok'
+  | 'login_fail'
+  | 'login_blocked'
+  | 'logout'
+  | 'user_created'
+  | 'user_disabled'
+  | 'user_enabled'
+  | 'user_deleted'
+  | 'role_changed'
+  | 'password_reset'
+  | 'password_changed'
+  | 'share_created'
+  | 'share_revoked'
+  | 'share_access'
+  | 'share_expired'
+  | 'account_locked'
+  | 'account_unlock'
+  | 'attachment_rejected'
+  | 'default_model_changed';
+
+export interface AuditEntry {
+  id: string;
+  createdAt: string;
+  actorUserId: string | null;
+  actorUsername: string | null;
+  event: AuditEvent;
+  targetUserId: string | null;
+  targetUsername: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  detail: string | null;
+}
+
+const mapAudit = (row: Record<string, unknown>): AuditEntry => ({
+  id: String(row.id),
+  createdAt: String(row.created_at),
+  actorUserId: row.actor_user_id ? String(row.actor_user_id) : null,
+  actorUsername: String(row.actor_username ?? '') || null,
+  event: String(row.event) as AuditEvent,
+  targetUserId: row.target_user_id ? String(row.target_user_id) : null,
+  targetUsername: String(row.target_username ?? '') || null,
+  ip: row.ip ? String(row.ip) : null,
+  userAgent: row.user_agent ? String(row.user_agent) : null,
+  detail: row.detail ? String(row.detail) : null,
+});
+
+/** Guarda un hecho de seguridad. Nunca recibe contraseñas ni tokens. */
+export function audit(input: {
+  event: AuditEvent;
+  actorUserId?: string | null;
+  actorUsername?: string | null;
+  targetUserId?: string | null;
+  targetUsername?: string | null;
+  ip?: string | null;
+  userAgent?: string | null;
+  detail?: string | null;
+}): void {
+  try {
+    db.prepare(
+      `INSERT INTO audit_log (id, created_at, actor_user_id, actor_username, event,
+                              target_user_id, target_username, ip, user_agent, detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      uid(),
+      nowIso(),
+      input.actorUserId ?? null,
+      (input.actorUsername ?? '').slice(0, 120) || null,
+      input.event,
+      input.targetUserId ?? null,
+      (input.targetUsername ?? '').slice(0, 120) || null,
+      input.ip ?? null,
+      (input.userAgent ?? '').slice(0, 300) || null,
+      (input.detail ?? '').slice(0, 400) || null
+    );
+  } catch (err) {
+    console.error('No se pudo guardar el registro de auditoría:', err);
+  }
+}
+
+export function listAudit(limit = 300): AuditEntry[] {
+  const safeLimit = Math.max(1, Math.min(1000, Math.floor(limit) || 300));
+  const rows = db
+    .prepare('SELECT * FROM audit_log ORDER BY created_at DESC LIMIT ?')
+    .all(safeLimit) as Record<string, unknown>[];
+  return rows.map(mapAudit);
+}
+
+/* ------------------------------------------------------------------ */
+/* Bloqueo de inicio de sesión tras fallos                            */
+/* ------------------------------------------------------------------ */
+
+export function loginKey(username: string): string {
+  return username.trim().toLowerCase();
+}
+
+export function getLoginAttempt(username: string): { fails: number; lockedUntil: string | null } | null {
+  const row = db.prepare('SELECT fails, locked_until FROM login_attempts WHERE username = ?').get(loginKey(username)) as
+    | { fails: number; locked_until: string | null }
+    | undefined;
+  if (!row) return null;
+  return { fails: Number(row.fails), lockedUntil: row.locked_until ?? null };
+}
+
+/** ¿Está bloqueado ahora? Devuelve los minutos que faltan, o null si no. */
+export function loginLockRemainingMs(username: string): number {
+  const attempt = getLoginAttempt(username);
+  if (!attempt?.lockedUntil) return null as unknown as number;
+  const left = new Date(attempt.lockedUntil).getTime() - Date.now();
+  return left > 0 ? left : 0;
+}
+
+/** Suma un fallo; si llega al máximo, bloquea. Devuelve el estado nuevo. */
+export function recordLoginFailure(
+  username: string,
+  maxFails: number,
+  lockMinutes: number
+): { fails: number; lockedUntil: string | null } {
+  const key = loginKey(username);
+  const now = new Date();
+  const existing = getLoginAttempt(username);
+  const stillLocked = existing?.lockedUntil && new Date(existing.lockedUntil).getTime() > now.getTime();
+  const fails = stillLocked ? existing!.fails : (existing?.fails ?? 0) + 1;
+  const lockedUntil = stillLocked
+    ? existing!.lockedUntil
+    : fails >= maxFails
+      ? new Date(now.getTime() + lockMinutes * 60_000).toISOString()
+      : null;
+  db.prepare(
+    `INSERT INTO login_attempts (username, fails, locked_until, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(username) DO UPDATE SET fails = excluded.fails,
+       locked_until = excluded.locked_until, updated_at = excluded.updated_at`
+  ).run(key, fails, lockedUntil, now.toISOString());
+  return { fails, lockedUntil };
+}
+
+export function clearLoginFailures(username: string): void {
+  db.prepare('DELETE FROM login_attempts WHERE username = ?').run(loginKey(username));
+}
+
+/** Quita el bloqueo de una cuenta (lo hace el administrador). */
+export function unlockLogin(username: string): boolean {
+  const info = db.prepare('DELETE FROM login_attempts WHERE username = ?').run(loginKey(username));
+  return Number(info.changes) > 0;
+}
+
+/** Información de bloqueo para mostrar en el panel de administración. */
+export function getLoginLockInfo(username: string): { lockedUntil: string | null; lastLockAt: string | null } {
+  const attempt = getLoginAttempt(username);
+  const now = Date.now();
+  const lockedUntil =
+    attempt?.lockedUntil && new Date(attempt.lockedUntil).getTime() > now ? attempt.lockedUntil : null;
+  const row = db
+    .prepare(
+      "SELECT created_at FROM audit_log WHERE event = 'account_locked' AND target_username = ? COLLATE NOCASE ORDER BY created_at DESC LIMIT 1"
+    )
+    .get(username) as { created_at: string } | undefined;
+  return { lockedUntil, lastLockAt: row?.created_at ?? null };
+}
+
 /* ------------------------------------------------------------------ */
 /* Sesiones                                                            */
 /* ------------------------------------------------------------------ */
@@ -202,25 +396,30 @@ export function insertSession(
   userAgent: string | null
 ): void {
   db.prepare(
-    'INSERT INTO sessions (id, user_id, created_at, expires_at, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(id, userId, createdAt, expiresAt, ip, userAgent);
+    'INSERT INTO sessions (id, user_id, created_at, expires_at, last_seen_at, ip, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, userId, createdAt, expiresAt, createdAt, ip, userAgent);
 }
 
-export function getSession(id: string): { sessionId: string; expiresAt: string; user: PublicUser } | null {
+export function getSession(id: string): { sessionId: string; expiresAt: string; lastSeenAt: string | null; user: PublicUser } | null {
   const row = db
     .prepare(
-      `SELECT s.id AS sid, s.expires_at AS sexp, u.*
+      `SELECT s.id AS sid, s.expires_at AS sexp, s.last_seen_at AS slast, u.*
          FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.id = ?`
     )
-    .get(id) as (UserRow & { sid: string; sexp: string }) | undefined;
+    .get(id) as (UserRow & { sid: string; sexp: string; slast: string | null }) | undefined;
 
   if (!row) return null;
-  return { sessionId: row.sid, expiresAt: row.sexp, user: toPublicUser(row) };
+  return { sessionId: row.sid, expiresAt: row.sexp, lastSeenAt: row.slast ?? null, user: toPublicUser(row) };
 }
 
 export function touchSession(id: string, expiresAt: string): void {
-  db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(expiresAt, id);
+  db.prepare('UPDATE sessions SET expires_at = ?, last_seen_at = ? WHERE id = ?').run(expiresAt, nowIso(), id);
+}
+
+/** Marca actividad sin extender la caducidad absoluta (para la inactividad). */
+export function markSessionSeen(id: string): void {
+  db.prepare('UPDATE sessions SET last_seen_at = ? WHERE id = ?').run(nowIso(), id);
 }
 
 export function deleteSession(id: string): void {
@@ -240,6 +439,15 @@ export function deleteExpiredSessions(): number {
   return Number(info.changes);
 }
 
+/** Borra las sesiones sin actividad desde hace más de `hours` horas. */
+export function deleteIdleSessions(hours: number): number {
+  const limit = new Date(Date.now() - hours * 3600 * 1000).toISOString();
+  const info = db
+    .prepare('DELETE FROM sessions WHERE last_seen_at IS NOT NULL AND last_seen_at < ?')
+    .run(limit);
+  return Number(info.changes);
+}
+
 /* ------------------------------------------------------------------ */
 /* Conversaciones                                                      */
 /* ------------------------------------------------------------------ */
@@ -252,7 +460,8 @@ const mapConversation = (row: Record<string, unknown>): Conversation => ({
   temperature: Number(row.temperature ?? 0.8),
   numCtx: Number(row.num_ctx ?? 8192),
   pinned: Boolean(row.pinned),
-  shareToken: row.share_token ? String(row.share_token) : null,
+  shareToken: row.share_token_hash ? String(row.share_token_hash) : null,
+  shareExpiresAt: row.share_expires_at ? String(row.share_expires_at) : null,
   createdAt: String(row.created_at),
   updatedAt: String(row.updated_at),
   preview: row.preview === undefined || row.preview === null ? undefined : String(row.preview),
@@ -371,26 +580,44 @@ export function deleteConversation(id: string, userId: string): boolean {
   return Number(info.changes) > 0;
 }
 
-/** Crea, reemplaza o revoca el token del enlace público. */
+/**
+ * Crea, reemplaza o revoca el enlace público. Se guarda solo el hash del
+ * token (columna share_token_hash) y su vencimiento; el texto plano sale de
+ * la base (share_token queda NULL) y solo se devuelve al crearlo.
+ */
 export function setConversationShareToken(
   id: string,
   userId: string,
-  token: string | null
+  tokenHash: string | null,
+  expiresAt?: string | null
 ): Conversation | null {
   const info = db
-    .prepare('UPDATE conversations SET share_token = ? WHERE id = ? AND user_id = ?')
-    .run(token, id, userId);
+    .prepare(
+      'UPDATE conversations SET share_token_hash = ?, share_expires_at = ?, share_token = NULL WHERE id = ? AND user_id = ?'
+    )
+    .run(tokenHash, expiresAt ?? null, id, userId);
   if (Number(info.changes) === 0) return null;
   return getConversation(id, userId);
 }
 
-/** Búsqueda pública por token; no filtra por usuario porque el token es la credencial. */
-export function getConversationByShareToken(token: string): Conversation | null {
-  if (!token) return null;
-  const row = db.prepare('SELECT * FROM conversations WHERE share_token = ?').get(token) as
+/**
+ * Búsqueda pública por hash del token; no filtra por usuario porque el token
+ * es la credencial. Si el enlace venció, se elimina y se devuelve null.
+ */
+export function getConversationByShareTokenHash(tokenHash: string): Conversation | null {
+  if (!tokenHash) return null;
+  const row = db.prepare('SELECT * FROM conversations WHERE share_token_hash = ?').get(tokenHash) as
     | Record<string, unknown>
     | undefined;
-  return row ? mapConversation(row) : null;
+  if (!row) return null;
+  const expiresAt = row.share_expires_at ? String(row.share_expires_at) : null;
+  if (expiresAt && new Date(expiresAt).getTime() <= Date.now()) {
+    db.prepare(
+      'UPDATE conversations SET share_token_hash = NULL, share_expires_at = NULL, share_token = NULL WHERE id = ?'
+    ).run(String(row.id));
+    return null;
+  }
+  return mapConversation(row);
 }
 
 /* ------------------------------------------------------------------ */
@@ -657,6 +884,22 @@ export function attachToMessage(input: {
 export function deleteAttachment(id: string, userId: string): boolean {
   const info = db.prepare('DELETE FROM attachments WHERE id = ? AND user_id = ?').run(id, userId);
   return Number(info.changes) > 0;
+}
+
+/* ------------------------------------------------------------------ */
+/* Modelo de los usuarios comunes (lo fija el administrador)         */
+/* ------------------------------------------------------------------ */
+
+const DEFAULT_MODEL_KEY = 'default_model';
+
+export function getDefaultModel(): string | null {
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(DEFAULT_MODEL_KEY) as { value: string } | undefined;
+  return row?.value || null;
+}
+
+export function setDefaultModel(model: string): void {
+  const now = nowIso();
+  db.prepare('INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').run(DEFAULT_MODEL_KEY, model, now);
 }
 
 /** Borra archivos subidos que nunca se enviaron (por ejemplo, al cerrar la pestaña). */

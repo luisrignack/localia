@@ -8,8 +8,11 @@ export interface User {
   role: Role;
   source: AuthSource;
   email: string | null;
+  disabled: boolean;
   createdAt: string;
   lastLoginAt: string | null;
+  lockedUntil: string | null;
+  lastLockAt: string | null;
 }
 
 export interface Conversation {
@@ -20,7 +23,9 @@ export interface Conversation {
   temperature: number;
   numCtx: number;
   pinned: boolean;
+  /** Marca de «compartido» (hash del token). El token en claro solo se ve al crear el enlace. */
   shareToken: string | null;
+  shareExpiresAt: string | null;
   createdAt: string;
   updatedAt: string;
   preview?: string;
@@ -92,6 +97,8 @@ export interface ModelsResponse {
   version: string | null;
   models: ModelInfo[];
   fetchedAt: string;
+  /** Modelo fijado para usuarios comunes. */
+  defaultModel: string;
   error?: string;
 }
 
@@ -101,6 +108,19 @@ export interface StatusResponse {
   user: User | null;
   appName: string;
   version: string | null;
+}
+
+export interface AuditEntry {
+  id: string;
+  createdAt: string;
+  actorUserId: string | null;
+  actorUsername: string | null;
+  event: string;
+  targetUserId: string | null;
+  targetUsername: string | null;
+  ip: string | null;
+  userAgent: string | null;
+  detail: string | null;
 }
 
 export interface LiveChunk {

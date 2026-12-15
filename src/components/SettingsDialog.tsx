@@ -7,6 +7,8 @@ interface Props {
   open: boolean;
   conversation: Conversation | null;
   models: ModelInfo[];
+  canChangeModel?: boolean;
+  fixedModel?: string;
   onClose: () => void;
   onSave: (patch: {
     title: string;
@@ -19,7 +21,7 @@ interface Props {
 
 const CONTEXT_OPTIONS = [2048, 4096, 8192, 16384, 32768, 65536, 131072];
 
-export default function SettingsDialog({ open, conversation, models, onClose, onSave }: Props) {
+export default function SettingsDialog({ open, conversation, models, canChangeModel = true, fixedModel, onClose, onSave }: Props) {
   const [title, setTitle] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState(0.8);
@@ -33,8 +35,8 @@ export default function SettingsDialog({ open, conversation, models, onClose, on
     setSystemPrompt(conversation.systemPrompt);
     setTemperature(conversation.temperature);
     setNumCtx(conversation.numCtx);
-    setModel(conversation.model);
-  }, [open, conversation]);
+    setModel(canChangeModel ? conversation.model : fixedModel || conversation.model);
+  }, [open, conversation, canChangeModel, fixedModel]);
 
   if (!conversation) return null;
 
@@ -95,15 +97,23 @@ export default function SettingsDialog({ open, conversation, models, onClose, on
         </Field>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Modelo">
-            <Select value={model} onChange={(event) => setModel(event.target.value)} disabled={models.length === 0}>
-              {models.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {canChangeModel ? (
+            <Field label="Modelo">
+              <Select value={model} onChange={(event) => setModel(event.target.value)} disabled={models.length === 0}>
+                {models.map((item) => (
+                  <option key={item.name} value={item.name}>
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : (
+            <Field label="Modelo" hint="Asignado por el administrador">
+              <p className="flex h-9 items-center truncate rounded-sm border border-line bg-surface px-3 text-[13.5px] text-muted" title={fixedModel || model}>
+                {fixedModel || model}
+              </p>
+            </Field>
+          )}
 
           <Field label="Ventana de contexto" hint="tokens">
             <Select value={numCtx} onChange={(event) => setNumCtx(Number(event.target.value))}>

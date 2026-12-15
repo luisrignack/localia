@@ -34,6 +34,8 @@ export default function ChatPage({
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [models, setModels] = useState<ModelInfo[]>([]);
+  const [defaultModel, setDefaultModel] = useState('');
+  const isAdmin = user.role === 'admin';
   const [online, setOnline] = useState(false);
   const [model, setModel] = useState(() => localStorage.getItem('localia.model') ?? '');
   const [search, setSearch] = useState('');
@@ -73,7 +75,9 @@ export default function ChatPage({
       const data = await api.models();
       setOnline(data.online);
       setModels(data.models);
+      if (data.defaultModel) setDefaultModel(data.defaultModel);
       setModel((current) => {
+        if (!isAdmin) return data.defaultModel || current;
         if (current && data.models.some((item) => item.name === current)) return current;
         const loaded = data.models.find((item) => item.loaded);
         return loaded?.name ?? data.models[0]?.name ?? '';
@@ -81,7 +85,7 @@ export default function ChatPage({
     } catch {
       setOnline(false);
     }
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     void loadModels();
@@ -92,8 +96,8 @@ export default function ChatPage({
   }, [loadModels]);
 
   useEffect(() => {
-    if (model) localStorage.setItem('localia.model', model);
-  }, [model]);
+    if (isAdmin && model) localStorage.setItem('localia.model', model);
+  }, [isAdmin, model]);
 
   /* ------------------------ conversaciones ----------------------- */
 
@@ -368,7 +372,7 @@ export default function ChatPage({
     let target = conversation;
     if (!target) {
       try {
-        const created = await api.createConversation({ model: model || models[0].name });
+        const created = await api.createConversation({ model: effectiveModelValue || models[0].name });
         target = created.conversation;
         setConversation(target);
         setConversations((current) => [target!, ...current]);
@@ -571,6 +575,7 @@ export default function ChatPage({
   };
 
   const changeModel = async (next: string) => {
+    if (!isAdmin) return;
     setModel(next);
     if (!conversation) return;
     try {
@@ -615,10 +620,12 @@ export default function ChatPage({
     downloadUrl(api.exportUrl(conversation.id, format));
   };
 
+  const effectiveModelValue = isAdmin ? model : defaultModel || model;
+
   const activeModelName = useMemo(() => {
-    const found = models.find((item) => item.name === model);
-    return found?.name ?? conversation?.model ?? 'modelo';
-  }, [models, model, conversation]);
+    const found = models.find((item) => item.name === effectiveModelValue);
+    return found?.name ?? effectiveModelValue ?? conversation?.model ?? 'modelo';
+  }, [models, effectiveModelValue, conversation]);
 
   const showEmpty = !loading && messages.length === 0 && !live;
 
@@ -661,7 +668,9 @@ export default function ChatPage({
         <TopBar
           conversation={conversation}
           models={models}
-          model={model}
+          model={effectiveModelValue}
+          canChangeModel={isAdmin}
+          defaultModel={defaultModel}
           online={online}
           streaming={streaming}
           sidebarCollapsed={historyCollapsed}
@@ -766,6 +775,8 @@ export default function ChatPage({
         open={settingsOpen}
         conversation={conversation}
         models={models}
+        canChangeModel={isAdmin}
+        fixedModel={defaultModel || effectiveModelValue}
         onClose={() => setSettingsOpen(false)}
         onSave={saveSettings}
       />

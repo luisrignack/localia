@@ -80,6 +80,11 @@ export async function verifyPasswordAsync(password: string, stored: string): Pro
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex');
 
+/** Hash para guardar tokens opacos (sesión y enlace público) sin texto plano. */
+export function tokenHash(value: string): string {
+  return sha256(value);
+}
+
 export interface AuthContext {
   user: store.PublicUser;
   sessionId: string;
@@ -105,12 +110,27 @@ export function resolveSession(token: string | undefined): AuthContext | null {
     return null;
   }
 
-  // Renueva la sesión cuando le queda menos de la mitad de vida.
-  const half = (config.sessionDays * 86_400_000) / 2;
+  // Cuenta desactivada: la sesión ya no vale aunque no haya caducado.
+  if (found.user.disabled) {
+    store.deleteSession(found.sessionId);
+    return null;
+  }
+
+  // Cierre por inactividad (8 h por defecto): si pasó ese tiempo desde la
+  // última actividad, la sesión se borra y el usuario debe entrar de nuevo.
+  const idleMs = config.sessionIdleHours * 3600 * 1000;
+  if (found.lastSeenAt && Date.now() - new Date(found.lastSeenAt).getTime() > idleMs) {
+    store.deleteSession(found.sessionId);
+    return null;
+  }
+  // Marca actividad sin extender la caducidad absoluta, salvo que la renovación la extienda.
   let renewedUntil: string | null = null;
+  const half = (config.sessionDays * 86_400_000) / 2;
   if (new Date(found.expiresAt).getTime() - Date.now() < half) {
     renewedUntil = new Date(Date.now() + config.sessionDays * 86_400_000).toISOString();
     store.touchSession(found.sessionId, renewedUntil);
+  } else {
+    store.markSessionSeen(found.sessionId);
   }
 
   return { user: found.user, sessionId: found.sessionId, renewedUntil };

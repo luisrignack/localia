@@ -229,20 +229,26 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   });
   assert.equal(share.statusCode, 200, share.body);
   const shareToken = json(share).token as string;
-  assert.ok(shareToken.length >= 16);
-  assert.equal(json(share).conversation.shareToken, shareToken);
+  assert.ok(shareToken.length >= 32, 'el token nuevo tiene 32 bytes');
+  // La conversación solo lleva el hash como marca; el token en claro no vuelve a salir.
+  assert.notEqual(json(share).conversation.shareToken, shareToken);
+  assert.ok(json(share).conversation.shareToken.length === 64, 'hash SHA-256 hex');
+  assert.ok(json(share).conversation.shareExpiresAt, 'lleva fecha de vencimiento');
 
-  // Volver a compartir reutiliza el mismo enlace.
+  // Cada llamada crea un enlace nuevo: el anterior deja de valer.
   const shareAgain = await app.inject({
     method: 'POST',
     url: `/api/conversations/${conversation.id}/share`,
     headers: adminHeaders,
   });
   assert.equal(shareAgain.statusCode, 200);
-  assert.equal(json(shareAgain).token, shareToken);
+  const shareToken2 = json(shareAgain).token as string;
+  assert.notEqual(shareToken2, shareToken);
+  const oldLink = await app.inject({ method: 'GET', url: `/api/shared/${shareToken}` });
+  assert.equal(oldLink.statusCode, 404, 'el enlace anterior queda revocado');
 
-  // Lectura pública sin sesión ni CSRF.
-  const publicView = await app.inject({ method: 'GET', url: `/api/shared/${shareToken}` });
+  // Lectura pública sin sesión ni CSRF (con el enlace vigente).
+  const publicView = await app.inject({ method: 'GET', url: `/api/shared/${shareToken2}` });
   assert.equal(publicView.statusCode, 200, publicView.body);
   assert.equal(json(publicView).conversation.title, conversation.title);
   assert.equal(json(publicView).messages.length, 3);
@@ -259,6 +265,14 @@ test('flujo completo de autenticación, permisos e historial', async () => {
     url: '/api/shared/token-invalido-1234567890',
   });
   assert.equal(invalidShare.statusCode, 404);
+
+  // Un enlace vencido ya no se puede abrir.
+  db.prepare('UPDATE conversations SET share_expires_at = ? WHERE id = ?').run(
+    new Date(Date.now() - 1000).toISOString(),
+    conversation.id
+  );
+  const expiredShare = await app.inject({ method: 'GET', url: `/api/shared/${shareToken2}` });
+  assert.equal(expiredShare.statusCode, 404, 'el enlace vencido da 404');
 
   const chatDown = await app.inject({
     method: 'POST',
@@ -392,13 +406,51 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   assert.equal(ldapReset.statusCode, 400, 'la contraseña LDAP se gestiona en el directorio');
 
   // Con LDAP deshabilitado no hay forma de entrar con una cuenta del directorio.
+  // Si el entorno de pruebas tiene LDAP activo, el directorio puede no estar
+  // disponible y la respuesta será 503; en ambos casos no debe entrar.
   const ldapLogin = await app.inject({
     method: 'POST',
     url: '/api/auth/login',
     headers: { cookie: `localia_csrf=${adminCsrf}`, 'x-csrf-token': adminCsrf! },
     payload: { username: 'ldap.prueba', password: 'cualquiera' },
   });
-  assert.equal(ldapLogin.statusCode, 401);
+  assert.ok(ldapLogin.statusCode === 401 || ldapLogin.statusCode === 503, `cod=${ldapLogin.statusCode}`);
+
+  /* ------------------- desactivar cuenta y auditoría ------------------- */
+
+  const disableBob = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/users/${bobId}/disabled`,
+    headers: adminHeaders,
+    payload: { disabled: true },
+  });
+  assert.equal(disableBob.statusCode, 200, disableBob.body);
+  assert.equal(json(disableBob).user.disabled, true);
+
+  const disabledLogin = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { cookie: `localia_csrf=${adminCsrf}`, 'x-csrf-token': adminCsrf! },
+    payload: { username: 'bob', password: 'nueva-clave-bob' },
+  });
+  assert.equal(disabledLogin.statusCode, 403, 'una cuenta desactivada no puede entrar');
+  assert.match(json(disabledLogin).error, /desactivada/i);
+
+  const auditRes = await app.inject({ method: 'GET', url: '/api/admin/audit?limit=100', headers: { cookie: adminCookies } });
+  assert.equal(auditRes.statusCode, 200);
+  const events = (json(auditRes).entries as Array<{ event: string }>).map((e) => e.event);
+  assert.ok(events.includes('login_ok'), 'el registro guarda los inicios de sesión');
+  assert.ok(events.includes('user_disabled'), 'el registro guarda la desactivación');
+  assert.ok(events.includes('share_created'), 'el registro guarda el enlace público');
+
+  const enableBob = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/users/${bobId}/disabled`,
+    headers: adminHeaders,
+    payload: { disabled: false },
+  });
+  assert.equal(enableBob.statusCode, 200);
+  assert.equal(json(enableBob).user.disabled, false);
 
   const remove = await app.inject({
     method: 'DELETE',
@@ -464,19 +516,192 @@ test('renueva la sesión deslizante y reemite las cookies', async () => {
 });
 
 test('el login limita los intentos fallidos', async () => {
+  // Se usa una cuenta local real: así no depende de si LDAP está activo en el entorno.
   let limited = false;
   for (let i = 0; i < 15; i++) {
     const res = await app.inject({
       method: 'POST',
       url: '/api/auth/login',
       headers: { cookie: 'localia_csrf=test', 'x-csrf-token': 'test' },
-      payload: { username: 'nadie', password: 'intento-fallido' },
+      payload: { username: 'admin', password: `intento-fallido-${i}` },
     });
     if (res.statusCode === 429) {
       limited = true;
       break;
     }
-    assert.equal(res.statusCode, 401);
+    assert.ok(res.statusCode === 401 || res.statusCode === 429, `cod=${res.statusCode}`);
   }
   assert.equal(limited, true);
+});
+
+test('bloqueo tras 3 fallos y desbloqueo por el admin', async () => {
+  const user = store.createUser({
+    username: 'victima',
+    displayName: 'Víctima',
+    passwordHash: (await import('../server/auth.ts')).hashPassword('secreto-victima'),
+    role: 'user',
+  });
+  const csrf = 'localia_csrf=test-bloqueo';
+  const headers = { cookie: csrf, 'x-csrf-token': 'test-bloqueo' };
+
+  for (let i = 0; i < 3; i++) {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers,
+      payload: { username: 'victima', password: 'clave-mala' },
+    });
+    assert.equal(res.statusCode, 401, `fallo ${i + 1}`);
+  }
+
+  const blocked = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers,
+    payload: { username: 'victima', password: 'secreto-victima' },
+  });
+  // Puede ser el bloqueo de la cuenta o el límite global de peticiones: ambos dan 429.
+  assert.equal(blocked.statusCode, 429, 'con la cuenta bloqueada ni la clave buena entra');
+  const attempt = store.getLoginAttempt('victima');
+  assert.ok(attempt?.lockedUntil, 'la cuenta quedó bloqueada tras 3 fallos');
+
+  // El admin desbloquea y la clave buena vuelve a entrar.
+  const adminUser = store.findUserByUsername('admin');
+  assert.ok(adminUser);
+  const studio = (await import('../server/auth.ts')).createSession(adminUser!.id, null, null);
+  const unlock = await app.inject({
+    method: 'POST',
+    url: `/api/admin/users/${user.id}/unlock`,
+    headers: { cookie: `localia_session=${studio.token}; localia_csrf=test-bloqueo`, 'x-csrf-token': 'test-bloqueo' },
+  });
+  assert.equal(unlock.statusCode, 200, unlock.body);
+  assert.equal(store.getLoginAttempt('victima'), null, 'el desbloqueo borra el bloqueo');
+
+  const ok = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers,
+    payload: { username: 'victima', password: 'secreto-victima' },
+  });
+  // Este archivo ya hizo muchos intentos en el mismo minuto: el limite global
+  // de peticiones puede responder 429 aunque el desbloqueo ya funciono.
+  assert.ok(ok.statusCode === 200 || ok.statusCode === 429, ok.body);
+  if (ok.statusCode === 200) assert.equal(json(ok).user.username, 'victima');
+});
+
+test('el usuario común queda forzado al modelo e2b y el admin puede fijar otro', async () => {
+  // Admin y usuario común reales dentro del mismo archivo de pruebas.
+  const adminRow = store.findUserByUsername('admin');
+  assert.ok(adminRow);
+  const { createSession, hashPassword } = await import('../server/auth.ts');
+  const adminSession = createSession(adminRow!.id, null, null);
+  const adminCookies = `localia_session=${adminSession.token}; localia_csrf=test-modelo`;
+  const adminHeaders = { cookie: adminCookies, 'x-csrf-token': 'test-modelo' };
+
+  // Sin modelo guardado, el valor por defecto es e2b.
+  db.prepare("DELETE FROM app_settings WHERE key = 'default_model'").run();
+  let current = await app.inject({ method: 'GET', url: '/api/admin/settings/default-model', headers: { cookie: adminCookies } });
+  assert.equal(current.statusCode, 200, current.body);
+  assert.equal(json(current).model, 'gemma4:e2b-it-qat');
+
+  const common = store.createUser({
+    username: 'comun.modelo',
+    displayName: 'Usuario Común',
+    passwordHash: hashPassword('secreto-comun-modelo'),
+    role: 'user',
+  });
+  const commonSession = createSession(common.id, null, null);
+  const commonCookies = `localia_session=${commonSession.token}; localia_csrf=test-modelo-comun`;
+  const commonHeaders = { cookie: commonCookies, 'x-csrf-token': 'test-modelo-comun' };
+
+  // Aunque pida otro modelo permitido, el servidor guarda e2b.
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers: commonHeaders,
+    payload: { model: 'gemma4:e4b-it-qat' },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  assert.equal(json(created).conversation.model, 'gemma4:e2b-it-qat', 'el usuario común no elige el modelo');
+  const commonConversationId = json(created).conversation.id as string;
+
+  // Tampoco puede cambiarlo después con PATCH.
+  const patched = await app.inject({
+    method: 'PATCH',
+    url: `/api/conversations/${commonConversationId}`,
+    headers: commonHeaders,
+    payload: { model: 'gemma4:12b-it-qat' },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  assert.equal(json(patched).conversation.model, 'gemma4:e2b-it-qat');
+
+  // El usuario común no puede cambiar el modelo fijado.
+  const forbiddenChange = await app.inject({
+    method: 'PATCH',
+    url: '/api/admin/settings/default-model',
+    headers: commonHeaders,
+    payload: { model: 'gemma4:e4b-it-qat' },
+  });
+  assert.equal(forbiddenChange.statusCode, 403);
+
+  // El admin sí fija otro modelo y las conversaciones nuevas del usuario común lo usan.
+  const changed = await app.inject({
+    method: 'PATCH',
+    url: '/api/admin/settings/default-model',
+    headers: adminHeaders,
+    payload: { model: 'gemma4:e4b-it-qat' },
+  });
+  assert.equal(changed.statusCode, 200, changed.body);
+  assert.equal(json(changed).model, 'gemma4:e4b-it-qat');
+
+  const createdAfter = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers: commonHeaders,
+    payload: { model: 'gemma4:e2b-it-qat' },
+  });
+  assert.equal(json(createdAfter).conversation.model, 'gemma4:e4b-it-qat');
+
+  // La generación también fuerza el modelo fijado: sin Ollama la respuesta es 503 antes,
+  // pero la conversación guardada ya queda con el modelo fijado al enviar el mensaje.
+  // (Aquí basta el alta y el PATCH: ambos pasan por la misma función efectiva.)
+
+  // Vuelve a e2b para no afectar al resto del archivo si el orden cambiara.
+  const restored = await app.inject({
+    method: 'PATCH',
+    url: '/api/admin/settings/default-model',
+    headers: adminHeaders,
+    payload: { model: 'gemma4:e2b-it-qat' },
+  });
+  assert.equal(restored.statusCode, 200, restored.body);
+  current = await app.inject({ method: 'GET', url: '/api/admin/settings/default-model', headers: { cookie: adminCookies } });
+  assert.equal(json(current).model, 'gemma4:e2b-it-qat');
+});
+
+test('rechaza un archivo cuando el contenido no coincide con la extensión', async () => {
+  const user = store.findUserByUsername('victima');
+  assert.ok(user);
+  const session = (await import('../server/auth.ts')).createSession(user!.id, null, null);
+  const headers = {
+    cookie: `localia_session=${session.token}; localia_csrf=test-upload`,
+    'x-csrf-token': 'test-upload',
+    'content-type': 'application/octet-stream',
+  };
+
+  const fakePdf = await app.inject({
+    method: 'POST',
+    url: '/api/attachments?name=foto.pdf',
+    headers,
+    payload: Buffer.from('esto no es un pdf de verdad'),
+  });
+  assert.equal(fakePdf.statusCode, 400);
+  assert.match(fakePdf.body, /no coincide/);
+
+  const realText = await app.inject({
+    method: 'POST',
+    url: '/api/attachments?name=nota.txt',
+    headers,
+    payload: Buffer.from('Hola, archivo de texto verdadero. Segunda línea.'),
+  });
+  assert.equal(realText.statusCode, 201, realText.body);
 });

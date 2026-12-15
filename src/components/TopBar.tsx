@@ -8,6 +8,8 @@ interface Props {
   conversation: Conversation | null;
   models: ModelInfo[];
   model: string;
+  canChangeModel?: boolean;
+  defaultModel?: string;
   online: boolean;
   streaming: boolean;
   sidebarCollapsed: boolean;
@@ -22,6 +24,8 @@ export default function TopBar({
   conversation,
   models,
   model,
+  canChangeModel = true,
+  defaultModel,
   online,
   streaming,
   sidebarCollapsed,
@@ -116,21 +120,31 @@ export default function TopBar({
         title={online ? 'Ollama conectado' : 'Ollama sin conexión'}
       />
 
-      <Select
-        value={models.some((item) => item.name === model) ? model : (models[0]?.name ?? '')}
-        onChange={(event) => onModelChange(event.target.value)}
-        disabled={streaming || models.length === 0}
-        className="h-8 w-[180px] shrink-0 text-[12.5px] sm:w-[230px]"
-        aria-label="Modelo"
-        title="Modelo"
-      >
-        {models.length === 0 && <option value="">Sin modelos</option>}
-        {models.map((item) => (
-          <option key={item.name} value={item.name}>
-            {item.name}
-          </option>
-        ))}
-      </Select>
+      {canChangeModel ? (
+        <Select
+          value={models.some((item) => item.name === model) ? model : (models[0]?.name ?? '')}
+          onChange={(event) => onModelChange(event.target.value)}
+          disabled={streaming || models.length === 0}
+          className="h-8 w-[120px] shrink-0 text-[12.5px] min-[420px]:w-[170px] sm:w-[230px]"
+          aria-label="Modelo"
+          title="Modelo"
+        >
+          {models.length === 0 && <option value="">Sin modelos</option>}
+          {models.map((item) => (
+            <option key={item.name} value={item.name}>
+              {item.name}
+            </option>
+          ))}
+        </Select>
+      ) : (
+        <span
+          className="h-8 max-w-[170px] shrink-0 truncate rounded-sm border border-line bg-surface px-2.5 py-1.5 text-[12.5px] text-muted sm:max-w-[230px]"
+          title={`Modelo asignado: ${defaultModel || model}`}
+          aria-label={`Modelo asignado: ${defaultModel || model}`}
+        >
+          {defaultModel || model || 'Sin modelo'}
+        </span>
+      )}
 
       <button
         type="button"

@@ -1,5 +1,6 @@
 import type {
   AttachmentMeta,
+  AuditEntry,
   Conversation,
   DocumentMeta,
   Message,
@@ -190,6 +191,14 @@ export const api = {
     `/api/conversations/${id}/export?format=${format}`,
 
   /* Administración */
+  getDefaultModel: () => request<{ model: string }>('/api/admin/settings/default-model'),
+
+  setDefaultModel: (model: string) =>
+    request<{ model: string }>('/api/admin/settings/default-model', {
+      method: 'PATCH',
+      body: { model },
+    }),
+
   listUsers: () => request<{ users: User[] }>('/api/admin/users'),
 
   createUser: (input: { username: string; password: string; displayName?: string; role?: 'admin' | 'user' }) =>
@@ -203,6 +212,18 @@ export const api = {
       method: 'POST',
       body: { password },
     }),
+
+  setUserDisabled: (id: string, disabled: boolean) =>
+    request<{ user: User }>(`/api/admin/users/${id}/disabled`, {
+      method: 'PATCH',
+      body: { disabled },
+    }),
+
+  unlockUser: (id: string) =>
+    request<{ ok: true }>(`/api/admin/users/${id}/unlock`, { method: 'POST' }),
+
+  auditLog: (limit = 300) =>
+    request<{ entries: AuditEntry[] }>(`/api/admin/audit?limit=${limit}`),
 
   deleteUser: (id: string) => request<void>(`/api/admin/users/${id}`, { method: 'DELETE' }),
 };

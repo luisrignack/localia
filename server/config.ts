@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // Carga .env si existe; las variables ya definidas en el entorno tienen prioridad.
@@ -23,6 +23,18 @@ const int = (v: string | undefined, def: number, min: number, max: number): numb
 
 const ollama = (process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
 const modelPattern = process.env.MODEL_PATTERN ?? '^gemma4';
+
+// Protección de secretos: si `.env` existe, debe ser legible solo por su
+// dueño. En POSIX un grupo u otros con lectura bastaría para exponer la
+// contraseña LDAP a cualquier usuario local de la máquina.
+let envFileMode: number | null = null;
+if (existsSync('.env')) {
+  try {
+    envFileMode = statSync('.env').mode;
+  } catch {
+    envFileMode = null;
+  }
+}
 
 const tlsCertFile = process.env.TLS_CERT_FILE ? resolve(process.env.TLS_CERT_FILE) : '';
 const tlsKeyFile = process.env.TLS_KEY_FILE ? resolve(process.env.TLS_KEY_FILE) : '';
@@ -58,6 +70,11 @@ export const config = {
   ollamaTimeoutMs: int(process.env.OLLAMA_TIMEOUT_MS, 10_000, 1_000, 120_000),
   modelPattern,
   modelRegex,
+  // Modelo que usan los usuarios comunes (sin rol de administrador). El
+  // administrador puede cambiarlo desde el panel de usuarios; el valor
+  // guardado en la base (app_settings) manda sobre este. Por defecto el
+  // Gemma 4 de 2B (e2b), el más ligero de los instalados.
+  defaultUserModel: (process.env.DEFAULT_USER_MODEL ?? 'gemma4:e2b-it-qat').trim() || 'gemma4:e2b-it-qat',
   unloadOnSwitch: bool(process.env.UNLOAD_ON_MODEL_SWITCH, true),
 
   https: Boolean(tlsCertFile && tlsKeyFile),
@@ -66,6 +83,20 @@ export const config = {
 
   cookieSecure: bool(process.env.COOKIE_SECURE, false),
   sessionDays: int(process.env.SESSION_DAYS, 30, 1, 365),
+  // Cierre automático tras este tiempo sin actividad (horas). 8 h cubre una
+  // jornada laboral sin cerrar la sesión en medio de una conversación.
+  sessionIdleHours: int(process.env.SESSION_IDLE_HOURS, 8, 1, 168),
+  // Tras este número de fallos de login la cuenta se bloquea
+  // LOGIN_LOCK_MINUTES minutos. 3 fallos bastan para frenar la fuerza bruta
+  // sin castigar demasiado un despiste.
+  loginMaxFails: int(process.env.LOGIN_MAX_FAILS, 3, 1, 20),
+  loginLockMinutes: int(process.env.LOGIN_LOCK_MINUTES, 15, 1, 1440),
+  // Días de validez de un enlace público nuevo. Debe poder revocarse ya.
+  shareDays: int(process.env.SHARE_DAYS, 30, 1, 365),
+  // Modelo de los usuarios comunes si nunca se ha guardado otro en la base.
+  // DEFAULT_USER_MODEL permite fijarlo por configuración.
+  defaultModelEnv: (process.env.DEFAULT_MODEL ?? '').trim(),
+  envFileMode,
   trustProxy: bool(process.env.TRUST_PROXY, false),
 
   maxBodyBytes: int(process.env.MAX_BODY_BYTES, 2 * 1024 * 1024, 16 * 1024, 16 * 1024 * 1024),

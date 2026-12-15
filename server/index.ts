@@ -1,7 +1,7 @@
 import { buildApp } from './app.ts';
 import { config } from './config.ts';
 import { db } from './db.ts';
-import { deleteExpiredSessions, pruneUnattachedAttachments } from './store.ts';
+import { deleteExpiredSessions, deleteIdleSessions, pruneUnattachedAttachments } from './store.ts';
 
 const app = await buildApp();
 
@@ -22,13 +22,15 @@ try {
   process.exit(1);
 }
 
-// Las sesiones caducadas se limpian al arrancar y cada 6 horas, para que la
-// tabla no crezca sin límite en procesos de larga vida.
-const SESSION_SWEEP_MS = 6 * 60 * 60 * 1000;
+// Las sesiones caducadas o sin actividad se limpian al arrancar y cada hora,
+// para que la tabla no crezca sin límite en procesos de larga vida.
+const SESSION_SWEEP_MS = 60 * 60 * 1000;
 const sweep = setInterval(() => {
   try {
     const count = deleteExpiredSessions();
     if (count > 0) app.log.info(`Sesiones expiradas eliminadas: ${count}`);
+    const idle = deleteIdleSessions(config.sessionIdleHours);
+    if (idle > 0) app.log.info(`Sesiones inactivas eliminadas: ${idle}`);
   } catch (err) {
     app.log.error({ err }, 'no se pudieron limpiar las sesiones expiradas');
   }
@@ -48,6 +50,13 @@ app.log.info(`IA Local escuchando en ${scheme}://${config.host}:${config.port}`)
 
 if (config.https && !config.cookieSecure) {
   app.log.warn('HTTPS activo pero COOKIE_SECURE=0: las cookies de sesión viajarán sin la marca Secure.');
+}
+// Secretos: avisa si .env puede leerlo otro usuario de la máquina.
+if (config.envFileMode !== null && (config.envFileMode & 0o077) !== 0) {
+  app.log.warn('.env es legible por grupo u otros. Ejecuta: chmod 600 .env');
+}
+if (config.ldap.enabled && !config.ldap.bindPassword) {
+  app.log.warn('LDAP activo sin contraseña de servicio (LDAP_BIND_PASSWORD vacía).');
 }
 if (!config.https && config.host !== '127.0.0.1' && config.host !== 'localhost' && !config.cookieSecure) {
   app.log.warn('Expuesto en red sin HTTPS. Usa un proxy con TLS y activa COOKIE_SECURE=1.');

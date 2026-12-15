@@ -7,10 +7,11 @@ import { Button } from '../components/ui.tsx';
 interface Props {
   setup: boolean;
   version: string | null;
+  notice?: string;
   onAuthenticated: (user: User) => void;
 }
 
-export default function LoginPage({ setup, version, onAuthenticated }: Props) {
+export default function LoginPage({ setup, version, notice, onAuthenticated }: Props) {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -151,8 +152,14 @@ export default function LoginPage({ setup, version, onAuthenticated }: Props) {
               </label>
             )}
 
+            {notice && !error && (
+              <p className="mt-3.5 rounded-sm bg-accent-soft px-3 py-2 text-[12.5px] text-accent" role="status">
+                {notice}
+              </p>
+            )}
+
             {error && (
-              <p className="mt-3.5 rounded-sm bg-danger/10 px-3 py-2 text-[12.5px] text-danger" role="alert">
+              <p className="mt-3.5 rounded-sm bg-danger/10 px-3 py-2 text-[12.5px] leading-relaxed text-danger" role="alert">
                 {error}
               </p>
             )}

@@ -37,7 +37,7 @@ export default function SharedPage() {
         if (controller.signal.aborted) return;
         setError(
           err instanceof ApiError && err.status === 404
-            ? 'Este enlace no existe o ha sido revocado.'
+            ? 'Este enlace no existe, venció o fue revocado.'
             : 'No se pudo cargar la conversación compartida.'
         );
       })

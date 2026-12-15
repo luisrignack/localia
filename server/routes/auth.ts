@@ -37,7 +37,7 @@ const DUMMY_HASH = hashPassword('localia-dummy-password');
  * Login contra el directorio. Devuelve null si las credenciales no son
  * válidas y un 503 si el directorio no responde o está mal configurado.
  */
-async function loginWithLdap(username: string, password: string) {
+async function loginWithLdap(username: string, password: string, req: { ip: string; headers: Record<string, unknown> }) {
   try {
     const profile = await authenticateLdap(username, password);
     if (!profile) return null;
@@ -45,6 +45,9 @@ async function loginWithLdap(username: string, password: string) {
     const existing = store.findUserByUsername(profile.username);
     // El directorio nunca puede apropiarse de una cuenta local existente.
     if (existing && existing.source !== 'ldap') return null;
+
+    // Cuenta desactivada por el admin: no debe entrar aunque el bind valga.
+    if (existing?.disabled_at) return null;
 
     return store.upsertLdapUser(profile);
   } catch (err) {
@@ -108,6 +111,23 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
     sessionCookie(reply, session.token, session.expiresAt);
     csrfCookie(reply);
     store.touchLogin(user.id);
+    store.audit({
+      event: 'user_created',
+      actorUserId: user.id,
+      actorUsername: user.username,
+      targetUserId: user.id,
+      targetUsername: user.username,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] ?? null,
+      detail: 'setup',
+    });
+    store.audit({
+      event: 'login_ok',
+      actorUserId: user.id,
+      actorUsername: user.username,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] ?? null,
+    });
 
     return { user };
   });
@@ -120,34 +140,96 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         .object({ username: z.string().trim().min(1).max(64), password: z.string().min(1).max(200) })
         .parse(req.body ?? {});
 
+      // Bloqueo tras LOGIN_MAX_FAILS fallos (3 por defecto) durante
+      // LOGIN_LOCK_MINUTES minutos. Se comprueba antes de pedir la contraseña
+      // y también para cuentas LDAP: el bloqueo es local, no del directorio.
+      const lockedMs = store.loginLockRemainingMs(body.username);
+      if (lockedMs > 0) {
+        store.audit({
+          event: 'login_blocked',
+          actorUsername: body.username,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'] ?? null,
+          detail: `quedan ${Math.ceil(lockedMs / 60000)} min`,
+        });
+        const minutes = Math.max(1, Math.ceil(lockedMs / 60000));
+        throw new HttpError(
+          429,
+          `Cuenta bloqueada por intentos fallidos. Inténtalo de nuevo en ${minutes} min o pide a un administrador que la desbloquee.`
+        );
+      }
+
       const row = store.findUserByUsername(body.username);
       let user: store.PublicUser | null = null;
 
-      if (row?.source === 'ldap') {
+      if (row?.disabled_at) {
+        // Cuenta desactivada por el admin: mensaje claro, sin revelar si la contraseña era correcta.
+        await verifyPasswordAsync(body.password, DUMMY_HASH);
+        throw new HttpError(403, 'Tu cuenta está desactivada. Pide ayuda a un administrador.');
+      } else if (row?.source === 'ldap') {
         // Cuenta ya vinculada al directorio: solo se valida contra LDAP.
-        user = await loginWithLdap(row.username, body.password);
+        user = await loginWithLdap(row.username, body.password, req);
       } else if (row) {
-        if (await verifyPasswordAsync(body.password, row.password_hash)) user = store.getUserById(row.id);
+        if (row.password_hash && (await verifyPasswordAsync(body.password, row.password_hash))) {
+          user = store.getUserById(row.id);
+        }
       } else if (config.ldap.enabled) {
         // Sin cuenta local: se intenta el alta implícita vía LDAP.
-        user = await loginWithLdap(body.username, body.password);
+        user = await loginWithLdap(body.username, body.password, req);
         if (!user) await verifyPasswordAsync(body.password, DUMMY_HASH);
       } else {
         await verifyPasswordAsync(body.password, DUMMY_HASH);
       }
 
-      if (!user) throw unauthorized('Usuario o contraseña incorrectos');
+      if (!user) {
+        const fail = store.recordLoginFailure(body.username, config.loginMaxFails, config.loginLockMinutes);
+        store.audit({
+          event: 'login_fail',
+          actorUsername: body.username,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'] ?? null,
+          detail: `fallo ${fail.fails}/${config.loginMaxFails}`,
+        });
+        if (fail.lockedUntil) {
+          store.audit({
+            event: 'account_locked',
+            actorUsername: body.username,
+            ip: req.ip,
+            userAgent: req.headers['user-agent'] ?? null,
+            detail: `bloqueada hasta ${fail.lockedUntil}`,
+          });
+        }
+        throw unauthorized('Usuario o contraseña incorrectos');
+      }
 
       const session = createSession(user.id, req.ip, req.headers['user-agent'] ?? null);
       sessionCookie(reply, session.token, session.expiresAt);
       csrfCookie(reply);
       store.touchLogin(user.id);
+      store.clearLoginFailures(user.username);
+      if (store.loginKey(user.username) !== store.loginKey(body.username)) {
+        store.clearLoginFailures(body.username);
+      }
+      store.audit({
+        event: 'login_ok',
+        actorUserId: user.id,
+        actorUsername: user.username,
+        ip: req.ip,
+        userAgent: req.headers['user-agent'] ?? null,
+      });
 
       return { user };
     }
   );
 
   app.post('/api/auth/logout', { preHandler: authenticate }, async (req, reply) => {
+    store.audit({
+      event: 'logout',
+      actorUserId: req.auth!.user.id,
+      actorUsername: req.auth!.user.username,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] ?? null,
+    });
     destroySession(req.auth!.sessionId);
     clearSessionCookie(reply);
     return { ok: true };
@@ -175,6 +257,15 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
 
     store.setPassword(row.id, await hashPasswordAsync(body.newPassword));
     store.deleteUserSessions(row.id, req.auth!.sessionId);
+    store.audit({
+      event: 'password_changed',
+      actorUserId: row.id,
+      actorUsername: row.username,
+      targetUserId: row.id,
+      targetUsername: row.username,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'] ?? null,
+    });
     return { ok: true };
   });
 

@@ -6,6 +6,7 @@ import { badRequest, notFound } from '../errors.ts';
 import {
   attachmentKindFor,
   extractAttachmentText,
+  sniffAttachmentKind,
   MAX_ATTACHMENT_BYTES,
 } from '../documents/extract.ts';
 
@@ -59,6 +60,21 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
       if (body.length === 0) throw badRequest('El archivo está vacío');
       if (body.length > MAX_ATTACHMENT_BYTES) {
         throw badRequest(`El archivo supera ${Math.round(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MB`);
+      }
+
+      // Validación por contenido: la firma debe coincidir con la extensión.
+      if (!sniffAttachmentKind(filename, body)) {
+        store.audit({
+          event: 'attachment_rejected',
+          actorUserId: req.auth!.user.id,
+          actorUsername: req.auth!.user.username,
+          ip: req.ip,
+          userAgent: req.headers['user-agent'] ?? null,
+          detail: filename,
+        });
+        throw badRequest(
+          'El contenido del archivo no coincide con su tipo. Solo se aceptan .docx, .xlsx, .pdf o texto real.'
+        );
       }
 
       const extracted = await extractAttachmentText(filename, body);
