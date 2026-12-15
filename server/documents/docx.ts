@@ -23,7 +23,7 @@ export interface DocxInput {
   date?: Date;
 }
 
-const ACCENT = 'C2653F';
+const ACCENT = '083480';
 const INK = '1F2328';
 const MUTED = '6B7280';
 const LINE = 'D1D5DB';
@@ -36,7 +36,7 @@ function runsToTextRuns(runs: Run[]): TextRun[] {
         bold: run.bold,
         italics: run.italic,
         font: run.code ? 'Consolas' : undefined,
-        color: run.code ? '9A3412' : undefined,
+        color: run.code ? ACCENT : undefined,
       })
   );
 }
@@ -50,7 +50,7 @@ function buildTable(block: Extract<DocBlock, { type: 'table' }>): Table | null {
 
   const cell = (runs: Run[], header: boolean): TableCell =>
     new TableCell({
-      shading: header ? { fill: 'F3F4F6' } : undefined,
+      shading: header ? { fill: 'F4F5F7' } : undefined,
       margins: { top: 80, bottom: 80, left: 120, right: 120 },
       children: [
         new Paragraph({

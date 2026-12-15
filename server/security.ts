@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { csrfValid, resolveSession, sameOrigin } from './auth.ts';
-import { SESSION_COOKIE } from './config.ts';
+import { csrfCookie, csrfValid, resolveSession, sameOrigin, sessionCookie } from './auth.ts';
+import { CSRF_COOKIE, SESSION_COOKIE } from './config.ts';
 
 export function securityPlugin(app: FastifyInstance): void {
   app.decorateRequest('auth', null);
@@ -19,11 +19,21 @@ export function securityPlugin(app: FastifyInstance): void {
 export async function authenticate(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   if (req.auth) return;
 
-  const ctx = resolveSession(req.cookies?.[SESSION_COOKIE]);
+  const token = req.cookies?.[SESSION_COOKIE];
+  const ctx = resolveSession(token);
   if (!ctx) {
     await reply.code(401).send({ error: 'No autenticado' });
     return;
   }
+
+  // La sesión se renovó en la base de datos: reemite las cookies para que el
+  // navegador no la descarte antes de que caduque el servidor.
+  if (ctx.renewedUntil && token) {
+    sessionCookie(reply, token, ctx.renewedUntil);
+    const csrf = req.cookies?.[CSRF_COOKIE];
+    if (csrf) csrfCookie(reply, csrf);
+  }
+
   req.auth = ctx;
 }
 

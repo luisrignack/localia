@@ -44,13 +44,23 @@ async function getJson<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
+// La versión cambia solo al actualizar Ollama: se cachea, también el fallo,
+// para que /api/status no espere el timeout en cada carga de la página.
+const VERSION_TTL_MS = 10_000;
+let versionCache: { at: number; value: string | null } | null = null;
+
 export async function ollamaVersion(): Promise<string | null> {
+  if (versionCache && Date.now() - versionCache.at < VERSION_TTL_MS) return versionCache.value;
+
+  let value: string | null = null;
   try {
     const data = await getJson<{ version?: string }>('/api/version');
-    return data.version ?? null;
+    value = data.version ?? null;
   } catch {
-    return null;
+    value = null;
   }
+  versionCache = { at: Date.now(), value };
+  return value;
 }
 
 export async function listModels(): Promise<OllamaModel[]> {

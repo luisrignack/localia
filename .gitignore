@@ -10,3 +10,7 @@ shot-*.png
 *.png
 !public/brand/*.png
 coverage/
+certs/
+deploy/offline/localia.env
+deploy/offline/certs/
+deploy/offline/bundle/

@@ -1,4 +1,5 @@
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { promisify } from 'node:util';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config, SESSION_COOKIE, CSRF_COOKIE } from './config.ts';
 import * as store from './store.ts';
@@ -6,26 +7,72 @@ import * as store from './store.ts';
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 128 * 1024 * 1024 } as const;
 const KEYLEN = 64;
 
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16);
-  const hash = scryptSync(password, salt, KEYLEN, SCRYPT);
-  return `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('hex')}$${hash.toString('hex')}`;
+interface ScryptOptions {
+  N: number;
+  r: number;
+  p: number;
+  maxmem: number;
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+// scrypt es lento a propósito: en versión asíncrona no bloquea el resto de
+// peticiones mientras deriva la contraseña.
+const scryptAsync = promisify(scrypt) as (
+  password: string | Buffer,
+  salt: Buffer,
+  keylen: number,
+  options: ScryptOptions
+) => Promise<Buffer>;
+
+const formatHash = (salt: Buffer, hash: Buffer): string =>
+  `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('hex')}$${hash.toString('hex')}`;
+
+function parseHash(
+  stored: string
+): { salt: Buffer; expected: Buffer; options: ScryptOptions } | null {
   const parts = stored.split('$');
-  if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
+  if (parts.length !== 6 || parts[0] !== 'scrypt') return null;
   const [, n, r, p, saltHex, hashHex] = parts;
   try {
     const salt = Buffer.from(saltHex, 'hex');
     const expected = Buffer.from(hashHex, 'hex');
-    const actual = scryptSync(password, salt, expected.length, {
-      N: Number(n),
-      r: Number(r),
-      p: Number(p),
-      maxmem: SCRYPT.maxmem,
-    });
-    return actual.length === expected.length && timingSafeEqual(actual, expected);
+    if (!salt.length || !expected.length) return null;
+    return {
+      salt,
+      expected,
+      options: { N: Number(n), r: Number(r), p: Number(p), maxmem: SCRYPT.maxmem },
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16);
+  return formatHash(salt, scryptSync(password, salt, KEYLEN, SCRYPT));
+}
+
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = randomBytes(16);
+  return formatHash(salt, await scryptAsync(password, salt, KEYLEN, SCRYPT));
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const parsed = parseHash(stored);
+  if (!parsed) return false;
+  try {
+    const actual = scryptSync(password, parsed.salt, parsed.expected.length, parsed.options);
+    return actual.length === parsed.expected.length && timingSafeEqual(actual, parsed.expected);
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyPasswordAsync(password: string, stored: string): Promise<boolean> {
+  const parsed = parseHash(stored);
+  if (!parsed) return false;
+  try {
+    const actual = await scryptAsync(password, parsed.salt, parsed.expected.length, parsed.options);
+    return actual.length === parsed.expected.length && timingSafeEqual(actual, parsed.expected);
   } catch {
     return false;
   }
@@ -36,6 +83,8 @@ const sha256 = (value: string): string => createHash('sha256').update(value).dig
 export interface AuthContext {
   user: store.PublicUser;
   sessionId: string;
+  /** Nueva fecha de expiración cuando la sesión se ha renovado; obliga a reemitir la cookie. */
+  renewedUntil: string | null;
 }
 
 export function createSession(userId: string, ip: string | null, userAgent: string | null) {
@@ -58,11 +107,13 @@ export function resolveSession(token: string | undefined): AuthContext | null {
 
   // Renueva la sesión cuando le queda menos de la mitad de vida.
   const half = (config.sessionDays * 86_400_000) / 2;
+  let renewedUntil: string | null = null;
   if (new Date(found.expiresAt).getTime() - Date.now() < half) {
-    store.touchSession(found.sessionId, new Date(Date.now() + config.sessionDays * 86_400_000).toISOString());
+    renewedUntil = new Date(Date.now() + config.sessionDays * 86_400_000).toISOString();
+    store.touchSession(found.sessionId, renewedUntil);
   }
 
-  return { user: found.user, sessionId: found.sessionId };
+  return { user: found.user, sessionId: found.sessionId, renewedUntil };
 }
 
 export function destroySession(sessionId: string): void {
@@ -79,8 +130,8 @@ export function sessionCookie(reply: FastifyReply, token: string, expiresAt: str
   });
 }
 
-export function csrfCookie(reply: FastifyReply): string {
-  const token = randomBytes(18).toString('base64url');
+export function csrfCookie(reply: FastifyReply, existingToken?: string): string {
+  const token = existingToken ?? randomBytes(18).toString('base64url');
   reply.setCookie(CSRF_COOKIE, token, {
     path: '/',
     httpOnly: false,

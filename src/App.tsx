@@ -98,7 +98,6 @@ export default function App() {
     return (
       <LoginPage
         setup={state.setup}
-        appName={state.appName}
         version={state.version}
         onAuthenticated={(user) => {
           setState((current) => ({ ...current, user, setup: false }));

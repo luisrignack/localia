@@ -1,10 +1,13 @@
 export type Role = 'admin' | 'user';
+export type AuthSource = 'local' | 'ldap';
 
 export interface User {
   id: string;
   username: string;
   displayName: string;
   role: Role;
+  source: AuthSource;
+  email: string | null;
   createdAt: string;
   lastLoginAt: string | null;
 }
@@ -44,6 +47,18 @@ export interface DocumentMeta {
   url: string;
 }
 
+export type AttachmentKind = 'txt' | 'docx' | 'xlsx' | 'pdf';
+
+export interface AttachmentMeta {
+  id: string;
+  filename: string;
+  kind: AttachmentKind;
+  bytes: number;
+  chars: number;
+  truncated: boolean;
+  createdAt: string;
+}
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
@@ -55,6 +70,7 @@ export interface Message {
   createdAt: string;
   seq: number;
   document?: DocumentMeta | null;
+  attachments?: AttachmentMeta[];
 }
 
 export interface ModelInfo {

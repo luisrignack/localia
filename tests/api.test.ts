@@ -335,6 +335,71 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   const stale = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: bobCookies } });
   assert.equal(stale.statusCode, 401, 'cambiar la contraseña invalida las sesiones');
 
+  /* ------------------------------- roles ------------------------------- */
+
+  const selfDemote = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/users/${adminId}/role`,
+    headers: adminHeaders,
+    payload: { role: 'user' },
+  });
+  assert.equal(selfDemote.statusCode, 400, 'nadie puede quitarse su propio rol');
+
+  const promote = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/users/${bobId}/role`,
+    headers: adminHeaders,
+    payload: { role: 'admin' },
+  });
+  assert.equal(promote.statusCode, 200, promote.body);
+  assert.equal(json(promote).user.role, 'admin');
+
+  const demote = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/users/${bobId}/role`,
+    headers: adminHeaders,
+    payload: { role: 'user' },
+  });
+  assert.equal(demote.statusCode, 200, demote.body);
+  assert.equal(json(demote).user.role, 'user');
+
+  /* ------------------------------- LDAP -------------------------------- */
+
+  const ldapUser = store.upsertLdapUser({
+    username: 'ldap.prueba',
+    displayName: 'Usuario LDAP',
+    email: 'ldap.prueba@etecsa.cu',
+  });
+  assert.equal(ldapUser.source, 'ldap');
+  assert.equal(ldapUser.role, 'user', 'las cuentas LDAP nacen como usuario común');
+
+  const ldapPromote = await app.inject({
+    method: 'PATCH',
+    url: `/api/admin/users/${ldapUser.id}/role`,
+    headers: adminHeaders,
+    payload: { role: 'admin' },
+  });
+  assert.equal(ldapPromote.statusCode, 200, ldapPromote.body);
+  assert.equal(json(ldapPromote).user.role, 'admin');
+  assert.equal(json(ldapPromote).user.source, 'ldap');
+
+  const ldapReset = await app.inject({
+    method: 'POST',
+    url: `/api/admin/users/${ldapUser.id}/password`,
+    headers: adminHeaders,
+    payload: { password: 'no-debe-poder-123' },
+  });
+  assert.equal(ldapReset.statusCode, 400, 'la contraseña LDAP se gestiona en el directorio');
+
+  // Con LDAP deshabilitado no hay forma de entrar con una cuenta del directorio.
+  const ldapLogin = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: { cookie: `localia_csrf=${adminCsrf}`, 'x-csrf-token': adminCsrf! },
+    payload: { username: 'ldap.prueba', password: 'cualquiera' },
+  });
+  assert.equal(ldapLogin.statusCode, 401);
+
   const remove = await app.inject({
     method: 'DELETE',
     url: `/api/conversations/${conversation.id}`,
@@ -357,6 +422,45 @@ test('flujo completo de autenticación, permisos e historial', async () => {
     headers: { cookie: adminCookies },
   });
   assert.equal(gone.statusCode, 404);
+});
+
+test('renueva la sesión deslizante y reemite las cookies', async () => {
+  const { createSession, hashPassword } = await import('../server/auth.ts');
+  const user = store.createUser({
+    username: 'renovacion',
+    displayName: 'Renovación',
+    passwordHash: hashPassword('secreto-renovacion'),
+    role: 'user',
+  });
+  const session = createSession(user.id, null, null);
+  const row = db.prepare('SELECT id FROM sessions WHERE user_id = ?').get(user.id) as {
+    id: string;
+  };
+
+  // Deja la sesión a punto de caducar para forzar la renovación.
+  db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(
+    new Date(Date.now() + 60_000).toISOString(),
+    row.id
+  );
+
+  const res = await app.inject({
+    method: 'GET',
+    url: '/api/me',
+    headers: {
+      cookie: `localia_session=${session.token}; localia_csrf=csrf-renovacion`,
+    },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(readCookie(res.headers['set-cookie'], 'localia_session'), session.token);
+  assert.equal(readCookie(res.headers['set-cookie'], 'localia_csrf'), 'csrf-renovacion');
+
+  const updated = db.prepare('SELECT expires_at FROM sessions WHERE id = ?').get(row.id) as {
+    expires_at: string;
+  };
+  assert.ok(
+    new Date(updated.expires_at).getTime() > Date.now() + 29 * 86_400_000,
+    'la expiración debe extenderse casi por completo'
+  );
 });
 
 test('el login limita los intentos fallidos', async () => {

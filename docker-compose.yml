@@ -16,7 +16,10 @@ services:
       OLLAMA_URL: http://host.docker.internal:11434
       MODEL_PATTERN: ^gemma4
       COOKIE_SECURE: "0"
-      TRUST_PROXY: "1"
+      # Solo 1 si publicas la app detrás de un proxy inverso de confianza.
+      # Con 1 y acceso directo, el cliente puede falsear X-Forwarded-For y
+      # saltarse el límite de intentos de login por IP.
+      TRUST_PROXY: "0"
       SESSION_DAYS: "30"
       APP_NAME: IA Local
     extra_hosts:

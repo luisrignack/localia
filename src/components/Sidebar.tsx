@@ -401,15 +401,17 @@ export default function Sidebar({
                   Usuarios
                 </MenuItem>
               )}
-              <MenuItem
-                icon={<KeyRound size={14} />}
-                onClick={() => {
-                  setUserMenu(false);
-                  onOpenAccount();
-                }}
-              >
-                Cambiar contraseña
-              </MenuItem>
+              {user.source !== 'ldap' && (
+                <MenuItem
+                  icon={<KeyRound size={14} />}
+                  onClick={() => {
+                    setUserMenu(false);
+                    onOpenAccount();
+                  }}
+                >
+                  Cambiar contraseña
+                </MenuItem>
+              )}
               <MenuItem
                 icon={<LogOut size={14} />}
                 onClick={() => {

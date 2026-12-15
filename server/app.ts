@@ -3,7 +3,7 @@ import fastifyCookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { config } from './config.ts';
@@ -14,9 +14,21 @@ import modelRoutes from './routes/models.ts';
 import conversationRoutes from './routes/conversations.ts';
 import adminRoutes from './routes/admin.ts';
 import documentRoutes from './routes/documents.ts';
+import attachmentRoutes from './routes/attachments.ts';
 
 export async function buildApp(): Promise<FastifyInstance> {
-  const app = Fastify({
+  let https: { cert: Buffer; key: Buffer } | undefined;
+  if (config.https) {
+    for (const file of [config.tlsCertFile, config.tlsKeyFile]) {
+      if (!existsSync(file)) throw new Error(`No se encuentra el archivo TLS: ${file}`);
+    }
+    https = {
+      cert: readFileSync(config.tlsCertFile),
+      key: readFileSync(config.tlsKeyFile),
+    };
+  }
+
+  const options = {
     logger: {
       level: process.env.LOG_LEVEL ?? 'info',
     },
@@ -25,9 +37,23 @@ export async function buildApp(): Promise<FastifyInstance> {
     requestTimeout: 0,
     connectionTimeout: 0,
     keepAliveTimeout: 72_000,
-  });
+  };
+
+  // Fastify tipa distinto las instancias HTTP y HTTPS, pero el resto de la app
+  // usa solo la interfaz común.
+  const app = (
+    https ? Fastify({ ...options, https }) : Fastify(options)
+  ) as FastifyInstance;
 
   await app.register(fastifyCookie);
+
+  // Los archivos subidos llegan como bytes en bruto; el límite de esa ruta
+  // se define aparte porque supera el de una petición JSON normal.
+  app.addContentTypeParser(
+    'application/octet-stream',
+    { parseAs: 'buffer' },
+    (_req, body, done) => done(null, body)
+  );
 
   securityPlugin(app);
 
@@ -114,6 +140,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(conversationRoutes);
   await app.register(adminRoutes);
   await app.register(documentRoutes);
+  await app.register(attachmentRoutes);
 
   return app;
 }

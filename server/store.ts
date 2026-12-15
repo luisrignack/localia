@@ -1,6 +1,7 @@
 import { db, nowIso, uid } from './db.ts';
 
 export type Role = 'admin' | 'user';
+export type AuthSource = 'local' | 'ldap';
 
 export interface UserRow {
   id: string;
@@ -8,6 +9,8 @@ export interface UserRow {
   display_name: string;
   password_hash: string;
   role: Role;
+  source: AuthSource;
+  email: string | null;
   created_at: string;
   last_login_at: string | null;
 }
@@ -17,6 +20,8 @@ export interface PublicUser {
   username: string;
   displayName: string;
   role: Role;
+  source: AuthSource;
+  email: string | null;
   createdAt: string;
   lastLoginAt: string | null;
 }
@@ -59,11 +64,29 @@ export interface DocumentRecord {
   createdAt: string;
 }
 
+export type AttachmentKind = 'txt' | 'docx' | 'xlsx' | 'pdf';
+
+export interface AttachmentRecord {
+  id: string;
+  userId: string;
+  conversationId: string | null;
+  messageId: string | null;
+  filename: string;
+  kind: AttachmentKind;
+  bytes: number;
+  chars: number;
+  truncated: boolean;
+  text: string;
+  createdAt: string;
+}
+
 const toPublicUser = (row: UserRow): PublicUser => ({
   id: row.id,
   username: row.username,
   displayName: row.display_name || row.username,
   role: row.role,
+  source: row.source === 'ldap' ? 'ldap' : 'local',
+  email: row.email ?? null,
   createdAt: row.created_at,
   lastLoginAt: row.last_login_at,
 });
@@ -87,12 +110,53 @@ export function createUser(input: {
   displayName?: string;
   passwordHash: string;
   role?: Role;
+  source?: AuthSource;
+  email?: string | null;
 }): PublicUser {
   const id = uid();
   db.prepare(
-    'INSERT INTO users (id, username, display_name, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(id, input.username, input.displayName ?? input.username, input.passwordHash, input.role ?? 'user', nowIso());
+    `INSERT INTO users (id, username, display_name, password_hash, role, source, email, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    input.username,
+    input.displayName ?? input.username,
+    input.passwordHash,
+    input.role ?? 'user',
+    input.source ?? 'local',
+    input.email ?? null,
+    nowIso()
+  );
   return getUserById(id)!;
+}
+
+/**
+ * Alta o actualización de una cuenta LDAP tras un bind correcto. El rol se
+ * conserva: si un administrador ya la ascendió, sigue siendo administradora.
+ */
+export function upsertLdapUser(input: {
+  username: string;
+  displayName: string;
+  email: string | null;
+}): PublicUser {
+  const existing = findUserByUsername(input.username);
+  if (!existing) {
+    return createUser({
+      username: input.username,
+      displayName: input.displayName,
+      passwordHash: '',
+      role: 'user',
+      source: 'ldap',
+      email: input.email,
+    });
+  }
+
+  db.prepare('UPDATE users SET display_name = ?, email = ? WHERE id = ?').run(
+    input.displayName,
+    input.email,
+    existing.id
+  );
+  return getUserById(existing.id)!;
 }
 
 export function getUserById(id: string): PublicUser | null {
@@ -115,6 +179,10 @@ export function touchLogin(id: string): void {
 
 export function setPassword(id: string, passwordHash: string): void {
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, id);
+}
+
+export function setRole(id: string, role: Role): void {
+  db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
 }
 
 export function deleteUser(id: string): void {
@@ -191,19 +259,25 @@ const mapConversation = (row: Record<string, unknown>): Conversation => ({
   messageCount: row.message_count === undefined ? undefined : Number(row.message_count),
 });
 
+/** Escapa los comodines de LIKE para buscar el texto literal del usuario. */
+const escapeLike = (value: string): string => value.replace(/[\\%_]/g, (char) => `\\${char}`);
+
+export const PREVIEW_CHARS = 200;
+
 export function listConversations(userId: string, search = ''): Conversation[] {
-  const term = `%${search.trim()}%`;
+  const term = `%${escapeLike(search.trim())}%`;
   const rows = db
     .prepare(
       `SELECT c.*,
-              (SELECT m.content FROM messages m
+              (SELECT substr(m.content, 1, ${PREVIEW_CHARS}) FROM messages m
                 WHERE m.conversation_id = c.id AND m.role = 'user'
                 ORDER BY m.seq LIMIT 1) AS preview,
               (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
          FROM conversations c
         WHERE c.user_id = ?
-          AND (? = '%%' OR c.title LIKE ? OR EXISTS (
-                SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.content LIKE ?))
+          AND (? = '%%' OR c.title LIKE ? ESCAPE '\\' OR EXISTS (
+                SELECT 1 FROM messages m
+                 WHERE m.conversation_id = c.id AND m.content LIKE ? ESCAPE '\\'))
         ORDER BY c.pinned DESC, c.updated_at DESC
         LIMIT 300`
     )
@@ -489,4 +563,107 @@ export function listDocumentsForUser(userId: string): DocumentRecord[] {
     .prepare('SELECT * FROM documents WHERE user_id = ? ORDER BY created_at ASC')
     .all(userId) as Record<string, unknown>[];
   return rows.map(mapDocument);
+}
+
+/* ------------------------------------------------------------------ */
+/* Archivos subidos por el usuario                                     */
+/* ------------------------------------------------------------------ */
+
+const mapAttachment = (row: Record<string, unknown>): AttachmentRecord => ({
+  id: String(row.id),
+  userId: String(row.user_id),
+  conversationId: row.conversation_id ? String(row.conversation_id) : null,
+  messageId: row.message_id ? String(row.message_id) : null,
+  filename: String(row.filename),
+  kind: String(row.kind) as AttachmentKind,
+  bytes: Number(row.bytes),
+  chars: Number(row.chars),
+  truncated: Number(row.truncated) === 1,
+  text: String(row.text),
+  createdAt: String(row.created_at),
+});
+
+export function addAttachment(input: {
+  userId: string;
+  filename: string;
+  kind: AttachmentKind;
+  bytes: number;
+  chars: number;
+  truncated: boolean;
+  text: string;
+}): AttachmentRecord {
+  const id = uid();
+  db.prepare(
+    `INSERT INTO attachments (id, user_id, filename, kind, bytes, chars, truncated, text, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    input.userId,
+    input.filename,
+    input.kind,
+    input.bytes,
+    input.chars,
+    input.truncated ? 1 : 0,
+    input.text,
+    nowIso()
+  );
+  return getAttachmentById(id)!;
+}
+
+export function getAttachmentById(id: string): AttachmentRecord | null {
+  const row = db.prepare('SELECT * FROM attachments WHERE id = ?').get(id) as
+    | Record<string, unknown>
+    | undefined;
+  return row ? mapAttachment(row) : null;
+}
+
+export function getAttachmentForUser(id: string, userId: string): AttachmentRecord | null {
+  const row = db.prepare('SELECT * FROM attachments WHERE id = ? AND user_id = ?').get(id, userId) as
+    | Record<string, unknown>
+    | undefined;
+  return row ? mapAttachment(row) : null;
+}
+
+export function listAttachmentsForMessage(messageId: string): AttachmentRecord[] {
+  const rows = db
+    .prepare('SELECT * FROM attachments WHERE message_id = ? ORDER BY created_at ASC')
+    .all(messageId) as Record<string, unknown>[];
+  return rows.map(mapAttachment);
+}
+
+export function listAttachments(conversationId: string): AttachmentRecord[] {
+  const rows = db
+    .prepare('SELECT * FROM attachments WHERE conversation_id = ? ORDER BY created_at ASC')
+    .all(conversationId) as Record<string, unknown>[];
+  return rows.map(mapAttachment);
+}
+
+/** Vincula archivos pendientes (sin conversación) al mensaje que los envía. */
+export function attachToMessage(input: {
+  ids: string[];
+  userId: string;
+  conversationId: string;
+  messageId: string;
+}): AttachmentRecord[] {
+  const update = db.prepare(
+    `UPDATE attachments
+        SET conversation_id = ?, message_id = ?
+      WHERE id = ? AND user_id = ? AND message_id IS NULL`
+  );
+  for (const id of input.ids) update.run(input.conversationId, input.messageId, id, input.userId);
+  return listAttachmentsForMessage(input.messageId);
+}
+
+export function deleteAttachment(id: string, userId: string): boolean {
+  const info = db.prepare('DELETE FROM attachments WHERE id = ? AND user_id = ?').run(id, userId);
+  return Number(info.changes) > 0;
+}
+
+/** Borra archivos subidos que nunca se enviaron (por ejemplo, al cerrar la pestaña). */
+export function pruneUnattachedAttachments(olderThanHours = 24): number {
+  const limit = new Date(Date.now() - olderThanHours * 3600 * 1000).toISOString();
+  const info = db
+    .prepare('DELETE FROM attachments WHERE message_id IS NULL AND created_at < ?')
+    .run(limit);
+  return Number(info.changes);
 }

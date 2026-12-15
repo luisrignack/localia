@@ -7,14 +7,16 @@ import {
   csrfCookie,
   destroySession,
   hashPassword,
+  hashPasswordAsync,
   resolveSession,
   sessionCookie,
-  verifyPassword,
+  verifyPasswordAsync,
 } from '../auth.ts';
 import { authenticate } from '../security.ts';
 import * as store from '../store.ts';
-import { badRequest, conflict, unauthorized } from '../errors.ts';
+import { badRequest, conflict, HttpError, unauthorized } from '../errors.ts';
 import { ollamaVersion } from '../ollama.ts';
+import { authenticateLdap, LdapUnavailableError } from '../ldap.ts';
 
 const usernameSchema = z
   .string()
@@ -31,12 +33,43 @@ const passwordSchema = z
 // Se verifica siempre un hash para no revelar por tiempo si el usuario existe.
 const DUMMY_HASH = hashPassword('localia-dummy-password');
 
+/**
+ * Login contra el directorio. Devuelve null si las credenciales no son
+ * válidas y un 503 si el directorio no responde o está mal configurado.
+ */
+async function loginWithLdap(username: string, password: string) {
+  try {
+    const profile = await authenticateLdap(username, password);
+    if (!profile) return null;
+
+    const existing = store.findUserByUsername(profile.username);
+    // El directorio nunca puede apropiarse de una cuenta local existente.
+    if (existing && existing.source !== 'ldap') return null;
+
+    return store.upsertLdapUser(profile);
+  } catch (err) {
+    if (err instanceof LdapUnavailableError) {
+      throw new HttpError(503, 'El directorio LDAP no está disponible. Inténtalo más tarde.');
+    }
+    throw err;
+  }
+}
+
 export default async function authRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/status', async (req, reply) => {
     if (!req.cookies?.[CSRF_COOKIE]) csrfCookie(reply);
 
     const setupRequired = store.countUsers() === 0;
-    const user = setupRequired ? null : (resolveSession(req.cookies?.[SESSION_COOKIE])?.user ?? null);
+    const sessionToken = req.cookies?.[SESSION_COOKIE];
+    const session = setupRequired ? null : resolveSession(sessionToken);
+
+    if (session?.renewedUntil && sessionToken) {
+      sessionCookie(reply, sessionToken, session.renewedUntil);
+      const csrf = req.cookies?.[CSRF_COOKIE];
+      if (csrf) csrfCookie(reply, csrf);
+    }
+
+    const user = session?.user ?? null;
 
     return {
       setupRequired,
@@ -63,7 +96,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
       user = store.createUser({
         username: body.username,
         displayName: body.displayName || body.username,
-        passwordHash: hashPassword(body.password),
+        passwordHash: await hashPasswordAsync(body.password),
         role: 'admin',
       });
     } catch (err) {
@@ -88,15 +121,29 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         .parse(req.body ?? {});
 
       const row = store.findUserByUsername(body.username);
-      const valid = verifyPassword(body.password, row?.password_hash ?? DUMMY_HASH);
-      if (!row || !valid) throw unauthorized('Usuario o contraseña incorrectos');
+      let user: store.PublicUser | null = null;
 
-      const session = createSession(row.id, req.ip, req.headers['user-agent'] ?? null);
+      if (row?.source === 'ldap') {
+        // Cuenta ya vinculada al directorio: solo se valida contra LDAP.
+        user = await loginWithLdap(row.username, body.password);
+      } else if (row) {
+        if (await verifyPasswordAsync(body.password, row.password_hash)) user = store.getUserById(row.id);
+      } else if (config.ldap.enabled) {
+        // Sin cuenta local: se intenta el alta implícita vía LDAP.
+        user = await loginWithLdap(body.username, body.password);
+        if (!user) await verifyPasswordAsync(body.password, DUMMY_HASH);
+      } else {
+        await verifyPasswordAsync(body.password, DUMMY_HASH);
+      }
+
+      if (!user) throw unauthorized('Usuario o contraseña incorrectos');
+
+      const session = createSession(user.id, req.ip, req.headers['user-agent'] ?? null);
       sessionCookie(reply, session.token, session.expiresAt);
       csrfCookie(reply);
-      store.touchLogin(row.id);
+      store.touchLogin(user.id);
 
-      return { user: store.getUserById(row.id)! };
+      return { user };
     }
   );
 
@@ -116,14 +163,17 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
       .parse(req.body ?? {});
 
     const row = store.findUserByUsername(req.auth!.user.username);
-    if (!row || !verifyPassword(body.currentPassword, row.password_hash)) {
+    if (row?.source === 'ldap') {
+      throw badRequest('La contraseña se gestiona en el directorio LDAP');
+    }
+    if (!row || !(await verifyPasswordAsync(body.currentPassword, row.password_hash))) {
       throw badRequest('La contraseña actual no es correcta');
     }
     if (body.currentPassword === body.newPassword) {
       throw badRequest('La nueva contraseña debe ser diferente');
     }
 
-    store.setPassword(row.id, hashPassword(body.newPassword));
+    store.setPassword(row.id, await hashPasswordAsync(body.newPassword));
     store.deleteUserSessions(row.id, req.auth!.sessionId);
     return { ok: true };
   });

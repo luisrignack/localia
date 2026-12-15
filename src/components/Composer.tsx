@@ -1,8 +1,61 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react';
-import { ArrowUp, FileText, Presentation, Square, X } from 'lucide-react';
+import {
+  ArrowUp,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  Paperclip,
+  Presentation,
+  Square,
+  X,
+} from 'lucide-react';
 import { cn } from '../lib/utils.ts';
+import { formatBytes } from '../lib/format.ts';
+import type { AttachmentMeta } from '../lib/types.ts';
 
 export type DocumentMode = 'docx' | 'pptx' | null;
+
+const ACCEPT = '.txt,.md,.csv,.tsv,.json,.log,.docx,.xlsx,.pdf';
+
+function attachmentIcon(kind: AttachmentMeta['kind']) {
+  if (kind === 'docx') return <FileText size={13} />;
+  if (kind === 'xlsx') return <FileSpreadsheet size={13} />;
+  return <FileText size={13} />;
+}
+
+function AttachmentChip({
+  attachment,
+  onRemove,
+}: {
+  attachment: AttachmentMeta;
+  onRemove: () => void;
+}) {
+  return (
+    <span
+      className="inline-flex max-w-[240px] items-center gap-1.5 rounded-lg border border-line bg-surface-2 py-1 pl-2 pr-1 text-[11.5px] text-ink-soft"
+      title={
+        attachment.truncated
+          ? `${attachment.filename} · se leerá solo el comienzo del archivo`
+          : `${attachment.filename} · ${formatBytes(attachment.bytes)}`
+      }
+    >
+      <span className="text-faint" aria-hidden="true">
+        {attachmentIcon(attachment.kind)}
+      </span>
+      <span className="truncate">{attachment.filename}</span>
+      <span className="shrink-0 text-faint">{formatBytes(attachment.bytes)}</span>
+      <button
+        type="button"
+        onClick={onRemove}
+        className="grid h-4 w-4 shrink-0 place-items-center rounded text-faint transition hover:bg-surface-3 hover:text-ink"
+        aria-label={`Quitar ${attachment.filename}`}
+        title="Quitar archivo"
+      >
+        <X size={11} />
+      </button>
+    </span>
+  );
+}
 
 interface Props {
   value: string;
@@ -15,6 +68,10 @@ interface Props {
   hint?: string;
   documentMode: DocumentMode;
   onDocumentModeChange: (mode: DocumentMode) => void;
+  attachments?: AttachmentMeta[];
+  uploading?: boolean;
+  onAddFiles?: (files: File[]) => void;
+  onRemoveAttachment?: (id: string) => void;
 }
 
 function ModeButton({
@@ -62,8 +119,13 @@ export default function Composer({
   hint,
   documentMode,
   onDocumentModeChange,
+  attachments = [],
+  uploading = false,
+  onAddFiles,
+  onRemoveAttachment,
 }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -76,8 +138,10 @@ export default function Composer({
     if (!streaming) textareaRef.current?.focus();
   }, [streaming]);
 
+  const busy = streaming || Boolean(disabled) || uploading;
+
   const submit = () => {
-    if (!value.trim() || streaming || disabled) return;
+    if (!value.trim() || busy) return;
     onSend();
   };
 
@@ -109,6 +173,33 @@ export default function Composer({
         )}
       >
         <div className="flex items-center gap-1 px-1 pb-1.5">
+          {onAddFiles && (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                accept={ACCEPT}
+                className="hidden"
+                onChange={(event) => {
+                  const files = Array.from(event.target.files ?? []);
+                  event.target.value = '';
+                  if (files.length) onAddFiles(files);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={streaming || Boolean(disabled) || uploading}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-[11.5px] font-medium text-muted transition hover:border-cyan/50 hover:bg-accent-soft hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+                title="Adjuntar un documento (.docx, .xlsx, .pdf, .txt)"
+                aria-label="Adjuntar documento"
+              >
+                {uploading ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
+                <span className="hidden sm:inline">Adjuntar</span>
+              </button>
+            </>
+          )}
           <ModeButton
             active={documentMode === 'docx'}
             disabled={streaming || Boolean(disabled)}
@@ -135,6 +226,18 @@ export default function Composer({
             </button>
           )}
         </div>
+
+        {attachments.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 px-2 pb-1.5">
+            {attachments.map((attachment) => (
+              <AttachmentChip
+                key={attachment.id}
+                attachment={attachment}
+                onRemove={() => onRemoveAttachment?.(attachment.id)}
+              />
+            ))}
+          </div>
+        )}
 
         <div className="flex items-end gap-2 pl-2.5">
           <textarea
@@ -163,7 +266,7 @@ export default function Composer({
             <button
               type="button"
               onClick={submit}
-              disabled={!value.trim() || disabled}
+              disabled={!value.trim() || busy}
               className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-accent text-on-accent transition hover:bg-accent-hover disabled:bg-surface-3 disabled:text-faint"
               aria-label={modeLabel ? `Generar documento de ${modeLabel}` : 'Enviar mensaje'}
               title={modeLabel ? `Generar documento de ${modeLabel} (Enter)` : 'Enviar (Enter)'}

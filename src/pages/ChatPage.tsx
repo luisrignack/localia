@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { Conversation, LiveChunk, Message, ModelInfo, User } from '../lib/types.ts';
+import type { AttachmentMeta, Conversation, LiveChunk, Message, ModelInfo, User } from '../lib/types.ts';
 import type { PromptCard } from '../lib/prompts.ts';
 import { api, ApiError, streamMessage } from '../lib/api.ts';
 import { downloadUrl, conversationLabel } from '../lib/format.ts';
+import { greetingFor, pickWelcomeQuestion, readRecentQuestions, rememberQuestion } from '../lib/greeting.ts';
 import { buildShareMailto } from '../lib/share.ts';
 import { useToast } from '../lib/toast.tsx';
 import Sidebar from '../components/Sidebar.tsx';
@@ -38,12 +39,17 @@ export default function ChatPage({
   const [search, setSearch] = useState('');
   const [input, setInput] = useState('');
   const [documentMode, setDocumentMode] = useState<DocumentMode>(null);
+  const [attachments, setAttachments] = useState<AttachmentMeta[]>([]);
+  const [uploading, setUploading] = useState(0);
   const [live, setLive] = useState<LiveChunk | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [historyTouched, setHistoryTouched] = useState(false);
+
+  const [welcomeQuestion, setWelcomeQuestion] = useState<string | null>(null);
+  const [historyReady, setHistoryReady] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
@@ -55,6 +61,8 @@ export default function ChatPage({
   const abortRef = useRef<AbortController | null>(null);
   const streamingRef = useRef(false);
   const loadAbortRef = useRef<AbortController | null>(null);
+  // Identificador de la última generación o recarga: los sondeos antiguos se descartan.
+  const pollRef = useRef(0);
 
   streamingRef.current = streaming;
 
@@ -96,6 +104,9 @@ export default function ChatPage({
         setConversations(data.conversations);
       } catch {
         /* silencioso: se reintenta al navegar */
+      } finally {
+        // Saber si hay historial antes de elegir el saludo de bienvenida.
+        setHistoryReady(true);
       }
     },
     []
@@ -136,6 +147,8 @@ export default function ChatPage({
   );
 
   useEffect(() => {
+    // Los archivos pendientes pertenecen al borrador de la conversación abierta.
+    setAttachments([]);
     if (!id) {
       setConversation(null);
       setMessages([]);
@@ -161,10 +174,46 @@ export default function ChatPage({
 
   /* ---------------------------- envío ---------------------------- */
 
+  /**
+   * Tras detener una generación, el servidor guarda lo producido. En vez de
+   * esperar un tiempo fijo, se consulta la conversación hasta que termina en
+   * una respuesta del asistente.
+   */
+  const waitForStoppedMessage = async (conversationId: string) => {
+    const generation = ++pollRef.current;
+
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try {
+        const data = await api.conversation(conversationId);
+        if (pollRef.current !== generation) return;
+        const last = data.messages[data.messages.length - 1];
+        if (last?.role === 'assistant') {
+          setConversation(data.conversation);
+          setMessages(data.messages);
+          break;
+        }
+      } catch {
+        /* el servidor aún no responde; se reintenta */
+      }
+      if (attempt < 9) {
+        await new Promise((resolve) => window.setTimeout(resolve, 300));
+      }
+    }
+
+    if (pollRef.current === generation) void refreshConversations(search);
+  };
+
   const runStream = async (
     conversationId: string,
-    body: { content?: string; regenerate?: boolean; document?: 'docx' | 'pptx' }
+    body: {
+      content?: string;
+      regenerate?: boolean;
+      document?: 'docx' | 'pptx';
+      attachmentIds?: string[];
+    }
   ) => {
+    // Cancela cualquier sondeo pendiente de una detención anterior.
+    pollRef.current += 1;
     const controller = new AbortController();
     abortRef.current = controller;
     setStreaming(true);
@@ -191,10 +240,22 @@ export default function ChatPage({
             if (meta.title) {
               setConversation((current) => (current ? { ...current, title: meta.title } : current));
             }
+            if (meta.numCtx) {
+              push(`Se amplió el contexto a ${meta.numCtx} tokens para leer el archivo`, 'success');
+            }
             if (meta.userMessage) {
               const real = meta.userMessage;
               setMessages((current) =>
-                current.map((message) => (message.id.startsWith('temp-') ? real : message))
+                current.map((message) =>
+                  message.id.startsWith('temp-')
+                    ? {
+                        ...real,
+                        attachments: meta.attachments?.length
+                          ? meta.attachments
+                          : message.attachments,
+                      }
+                    : message
+                )
               );
             }
           },
@@ -233,13 +294,15 @@ export default function ChatPage({
       );
     } catch (err) {
       if ((err as Error).name === 'AbortError') {
-        // El servidor guarda lo generado hasta el momento; recargamos para verlo.
-        window.setTimeout(() => {
-          void loadConversation(conversationId);
-          void refreshConversations(search);
-        }, 450);
+        // El servidor guarda lo generado hasta el momento.
+        void waitForStoppedMessage(conversationId);
       } else {
-        push(err instanceof ApiError ? err.message : 'Se cortó la conexión con el servidor', 'error');
+        push(
+          err instanceof ApiError
+            ? err.message
+            : 'Se cortó la conexión con el servidor. Comprueba que siga encendido y vuelve a intentarlo.',
+          'error'
+        );
         setLive(null);
         void loadConversation(conversationId);
       }
@@ -251,9 +314,46 @@ export default function ChatPage({
     }
   };
 
+  const addFiles = async (files: File[]) => {
+    let total = attachments.length;
+    for (const file of files) {
+      if (total >= 5) {
+        push('Máximo 5 archivos por mensaje', 'error');
+        break;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        push(`${file.name} supera los 15 MB`, 'error');
+        continue;
+      }
+      setUploading((count) => count + 1);
+      try {
+        const attachment = await api.uploadFile(file);
+        total += 1;
+        setAttachments((current) => [...current, attachment]);
+        if (attachment.truncated) {
+          push(`${file.name}: es muy largo, se leerá solo el comienzo`, 'error');
+        }
+      } catch (err) {
+        push(
+          err instanceof ApiError ? `${file.name}: ${err.message}` : `${file.name}: no se pudo subir`,
+          'error'
+        );
+      } finally {
+        setUploading((count) => count - 1);
+      }
+    }
+  };
+
+  const removeAttachment = (attachmentId: string) => {
+    setAttachments((current) => current.filter((attachment) => attachment.id !== attachmentId));
+    void api.deleteAttachment(attachmentId).catch(() => undefined);
+  };
+
   const send = async () => {
-    const text = input.trim();
-    if (!text || streaming) return;
+    const pending = attachments;
+    const typed = input.trim();
+    const text = typed || (pending.length ? 'Analiza el archivo adjunto.' : '');
+    if (!text || streaming || uploading > 0) return;
 
     if (!models.length) {
       push('No hay modelos disponibles. Comprueba que Ollama esté activo.', 'error');
@@ -263,6 +363,7 @@ export default function ChatPage({
     const requestedDocument = documentMode ?? undefined;
     setInput('');
     setDocumentMode(null);
+    setAttachments([]);
 
     let target = conversation;
     if (!target) {
@@ -274,7 +375,8 @@ export default function ChatPage({
         navigate(`/c/${target.id}`, { replace: true });
       } catch (err) {
         push(err instanceof ApiError ? err.message : 'No se pudo crear la conversación', 'error');
-        setInput(text);
+        setInput(typed);
+        setAttachments(pending);
         setDocumentMode(requestedDocument ?? null);
         return;
       }
@@ -290,11 +392,16 @@ export default function ChatPage({
       stopped: false,
       createdAt: new Date().toISOString(),
       seq: Number.MAX_SAFE_INTEGER,
+      attachments: pending,
     };
     setMessages((current) => [...current, temp]);
     pinnedRef.current = true;
 
-    await runStream(target.id, { content: text, document: requestedDocument });
+    await runStream(target.id, {
+      content: text,
+      document: requestedDocument,
+      attachmentIds: pending.map((attachment) => attachment.id),
+    });
   };
 
   const regenerate = async () => {
@@ -378,6 +485,9 @@ export default function ChatPage({
     setConversation(null);
     setMessages([]);
     setInput('');
+    setAttachments([]);
+    // Nuevo acceso a la bienvenida: rota la pregunta.
+    setWelcomeQuestion(null);
   };
 
   const selectConversation = (conversationId: string) => {
@@ -512,6 +622,16 @@ export default function ChatPage({
 
   const showEmpty = !loading && messages.length === 0 && !live;
 
+  useEffect(() => {
+    if (!showEmpty || welcomeQuestion || !historyReady) return;
+    const question = pickWelcomeQuestion({
+      hasHistory: conversations.length > 0,
+      recent: readRecentQuestions(user.id),
+    });
+    rememberQuestion(user.id, question);
+    setWelcomeQuestion(question);
+  }, [showEmpty, welcomeQuestion, historyReady, conversations.length, user.id]);
+
   return (
     <div className="flex h-dvh overflow-hidden bg-canvas">
       <Sidebar
@@ -555,46 +675,40 @@ export default function ChatPage({
         <main ref={scrollRef} onScroll={onScroll} className="flex-1 overflow-y-auto">
           <div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6">
             {showEmpty && (
-              <div className="flex min-h-[calc(100dvh-260px)] flex-col items-center justify-center px-2 text-center">
-                <span className="mb-4 grid h-14 w-14 place-items-center rounded-2xl border border-line bg-surface shadow-[var(--shadow-soft)]">
-                  <img
-                    src="/brand/etecsa-mark.png"
-                    alt=""
-                    className="h-8 w-8 object-contain dark:hidden"
-                    aria-hidden="true"
-                  />
-                  <img
-                    src="/brand/etecsa-mark-dark.png"
-                    alt=""
-                    className="hidden h-8 w-8 object-contain dark:block"
-                    aria-hidden="true"
-                  />
-                </span>
-                <h1 className="text-[24px] font-semibold tracking-[-0.02em] sm:text-[27px]">
-                  ¿En qué estás pensando?
-                </h1>
-                <p className="mt-1.5 text-[13.5px] text-muted">
-                  Conectado a <span className="font-medium text-ink-soft">{activeModelName}</span> en la red local de
-                  ETECSA.
-                </p>
+              <div className="flex min-h-[calc(100dvh-250px)] flex-col items-center justify-center px-2 py-8">
+                <div className="w-full max-w-[720px]">
+                  <div className="text-center">
+                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.16em] text-accent">
+                      {greetingFor(new Date())}
+                      {user.displayName ? `, ${user.displayName}` : ''}
+                    </p>
+                    <h1 className="mx-auto mt-3 max-w-[24ch] text-[26px] font-semibold leading-[1.15] tracking-[-0.025em] sm:text-[32px]">
+                      {welcomeQuestion ?? '¿En qué estás pensando?'}
+                    </h1>
+                    <p className="mt-3 text-[13px] text-muted">
+                      Conectado a <span className="font-medium text-ink-soft">{activeModelName}</span> en la red local
+                      de ETECSA.
+                    </p>
+                  </div>
 
-                <div className="mt-7 grid w-full max-w-[560px] gap-2 sm:grid-cols-2">
-                  {prompts.map((card) => (
-                    <button
-                      key={card.id}
-                      type="button"
-                      onClick={() => choosePrompt(card.prompt)}
-                      title={card.prompt}
-                      className="group rounded-md border border-line bg-surface px-3.5 py-3 text-left transition hover:border-cyan hover:bg-surface-2"
-                    >
-                      <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.09em] text-accent">
-                        {card.category}
-                      </span>
-                      <span className="block text-[12.5px] font-medium leading-snug text-ink-soft transition group-hover:text-ink">
-                        {card.title}
-                      </span>
-                    </button>
-                  ))}
+                  <div className="mt-8 grid w-full grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    {prompts.map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => choosePrompt(card.prompt)}
+                        title={card.prompt}
+                        className="group rounded-md border border-line bg-surface px-4 py-3.5 text-left transition hover:border-cyan hover:bg-surface-2"
+                      >
+                        <span className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.09em] text-accent">
+                          {card.category}
+                        </span>
+                        <span className="block text-[13px] font-medium leading-snug text-ink-soft transition group-hover:text-ink">
+                          {card.title}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
@@ -641,6 +755,10 @@ export default function ChatPage({
           hint={online ? undefined : 'Ollama no responde. Comprueba que esté en marcha.'}
           documentMode={documentMode}
           onDocumentModeChange={setDocumentMode}
+          attachments={attachments}
+          uploading={uploading > 0}
+          onAddFiles={addFiles}
+          onRemoveAttachment={removeAttachment}
         />
       </div>
 

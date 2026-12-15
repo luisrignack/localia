@@ -10,6 +10,7 @@ import { detectDocumentKind, documentInstruction, type DocumentKind } from '../d
 import { buildDocx, docxTitle } from '../documents/docx.ts';
 import { buildPptx, pptxTitle } from '../documents/pptx.ts';
 import { removeDocumentFiles, saveDocument, toClientDocument } from '../documents/store.ts';
+import { toClientAttachment } from './attachments.ts';
 
 const idSchema = z.string().min(8).max(64);
 
@@ -35,6 +36,8 @@ const messageSchema = z.object({
   content: z.string().max(100_000).optional(),
   regenerate: z.boolean().optional(),
   document: z.enum(['docx', 'pptx']).optional(),
+  // Archivos subidos antes de enviar (ver /api/attachments).
+  attachmentIds: z.array(z.string().min(8).max(64)).max(5).optional(),
 });
 
 const messageDocumentSchema = z.object({ kind: z.enum(['docx', 'pptx']) });
@@ -100,7 +103,49 @@ function makeSender(raw: import('node:http').ServerResponse) {
   };
 }
 
+// El navegador descarta una respuesta que lleva demasiado tiempo sin recibir ni
+// un byte (Firefox lo muestra como «Error in input stream»). Antes del primer
+// token, procesar un archivo adjunto puede tardar 10-30 s, así que se manda un
+// comentario SSE periódico para mantener viva la conexión. Los clientes SSE
+// ignoran las líneas que empiezan por «:».
+const SSE_HEARTBEAT_MS = 5_000;
+
+function startHeartbeat(raw: import('node:http').ServerResponse): NodeJS.Timeout {
+  const timer = setInterval(() => {
+    if (raw.writableEnded || raw.destroyed) return;
+    try {
+      raw.write(': keep-alive\n\n');
+    } catch {
+      /* el cliente ya cerró */
+    }
+  }, SSE_HEARTBEAT_MS);
+  timer.unref();
+  return timer;
+}
+
 const CHARS_PER_TOKEN = 4;
+
+// Límite al que se puede ampliar el contexto para leer un archivo adjunto.
+const MAX_AUTO_CONTEXT = 131072;
+
+// Marca que separa el mensaje del texto de un archivo adjunto.
+const ATTACHMENT_MARK = 'Archivo adjunto:';
+
+const ATTACHMENT_INSTRUCTION = [
+  'El usuario adjuntó uno o más archivos.',
+  'Su texto aparece en el mensaje del usuario entre "INICIO DEL ARCHIVO" y "FIN DEL ARCHIVO".',
+  'Responde con datos que estén en esos archivos y, si algo no aparece, dilo claramente.',
+  'No inventes cifras, nombres ni citas que no estén en el archivo.',
+].join('\n');
+
+function attachmentBlock(attachment: store.AttachmentRecord): string {
+  return [
+    `--- ${ATTACHMENT_MARK} ${attachment.filename} ---`,
+    'INICIO DEL ARCHIVO',
+    attachment.text,
+    'FIN DEL ARCHIVO',
+  ].join('\n');
+}
 
 /** Conserva los mensajes más recientes que caben en la ventana de contexto. */
 export function fitToContext<T extends { content: string }>(messages: T[], numCtx: number): T[] {
@@ -158,11 +203,20 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
     const documents = new Map(
       store.listDocuments(id).map((document) => [document.messageId, toClientDocument(document)])
     );
+    const attachments = new Map<string, ReturnType<typeof toClientAttachment>[]>();
+    for (const attachment of store.listAttachments(id)) {
+      if (!attachment.messageId) continue;
+      const list = attachments.get(attachment.messageId) ?? [];
+      list.push(toClientAttachment(attachment));
+      attachments.set(attachment.messageId, list);
+    }
     return {
       conversation,
-      messages: store
-        .listMessages(id)
-        .map((message) => ({ ...message, document: documents.get(message.id) ?? null })),
+      messages: store.listMessages(id).map((message) => ({
+        ...message,
+        document: documents.get(message.id) ?? null,
+        attachments: attachments.get(message.id) ?? [],
+      })),
     };
   });
 
@@ -348,6 +402,16 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
       throw badRequest('El mensaje está vacío');
     }
 
+    // Archivos subidos con la petición: deben seguir pendientes y ser del usuario.
+    const pendingAttachments: store.AttachmentRecord[] = [];
+    for (const attachmentId of body.regenerate ? [] : (body.attachmentIds ?? [])) {
+      const row = store.getAttachmentForUser(attachmentId, user.id);
+      if (!row || row.messageId) {
+        throw badRequest('Algún archivo adjunto ya no está disponible. Vuelve a subirlo.');
+      }
+      pendingAttachments.push(row);
+    }
+
     // Reserva la conversación antes de cualquier await: dos peticiones
     // simultáneas no pueden pasar ambas la comprobación anterior.
     activeStreams.add(id);
@@ -372,10 +436,12 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
         );
 
       if (body.regenerate) {
+        // Se comprueba antes de borrar: si no hay nada que regenerar, el
+        // historial debe quedar intacto.
+        if (!store.hasUserMessages(id)) throw badRequest('No hay nada que regenerar');
         const previous = store.getLastAssistant(id);
         const removed = previous ? store.listDocumentsForMessage(previous.id) : [];
         store.deleteLastAssistant(id);
-        if (!store.hasUserMessages(id)) throw badRequest('No hay nada que regenerar');
         removeDocumentFiles(removed);
       } else {
         userMessage = store.addMessage({
@@ -383,30 +449,75 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
           role: 'user',
           content: body.content!.trim(),
         });
+        if (pendingAttachments.length) {
+          store.attachToMessage({
+            ids: pendingAttachments.map((attachment) => attachment.id),
+            userId: user.id,
+            conversationId: id,
+            messageId: userMessage.id,
+          });
+        }
         if (!title) {
           title = deriveTitle(body.content!);
           store.updateConversation(id, user.id, { title });
         }
       }
 
-      const payloadMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = store
-        .listMessages(id)
-        .filter((m) => m.content.trim().length > 0)
-        .map((m) => ({ role: m.role, content: m.content }));
+      // Cada mensaje del usuario lleva detrás el texto de sus archivos: así el
+      // modelo puede responder también en los turnos siguientes.
+      const withFiles = store.listMessages(id).map((message) => ({
+        ...message,
+        files: store.listAttachmentsForMessage(message.id),
+      }));
+
+      const payloadMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> =
+        withFiles
+          .filter((message) => message.content.trim().length > 0 || message.files.length > 0)
+          .map((message) => ({
+            role: message.role,
+            content: [message.content, ...message.files.map(attachmentBlock)]
+              .filter((part) => part.trim().length > 0)
+              .join('\n\n'),
+          }));
 
       const lastContent = payloadMessages[payloadMessages.length - 1]?.content ?? '';
-      if (Math.ceil(lastContent.length / CHARS_PER_TOKEN) > Math.floor(conversation.numCtx * 0.9)) {
-        throw badRequest('El mensaje es demasiado largo para la ventana de contexto del modelo');
+      let numCtx = conversation.numCtx;
+      let grownContext: number | null = null;
+
+      const needed = Math.ceil(lastContent.length / CHARS_PER_TOKEN);
+      if (needed > Math.floor(numCtx * 0.9)) {
+        // Un archivo adjunto puede no caber en la ventana actual: se amplía
+        // hasta el límite del modelo en vez de rechazar la petición.
+        const modelLimit = modelInfo.context && modelInfo.context > 0 ? modelInfo.context : numCtx;
+        // Margen para la respuesta, redondeado a 4096: una ventana mayor de la
+        // necesaria gasta memoria y hace más lento el proceso del prompt.
+        const wanted = Math.ceil((needed + 2048) / 4096) * 4096;
+        const target = Math.min(Math.max(wanted, 8192), modelLimit, MAX_AUTO_CONTEXT);
+
+        if (needed > Math.floor(target * 0.9)) {
+          throw badRequest(
+            'El archivo es demasiado grande para el modelo seleccionado. Usa un archivo más corto o un modelo con más contexto.'
+          );
+        }
+
+        const updated = store.updateConversation(id, user.id, { numCtx: target });
+        if (updated) {
+          numCtx = updated.numCtx;
+          grownContext = numCtx;
+        }
       }
 
       const systemPrompt = [
         conversation.systemPrompt.trim(),
+        payloadMessages.some((message) => message.content.includes(ATTACHMENT_MARK))
+          ? ATTACHMENT_INSTRUCTION
+          : '',
         docKind ? documentInstruction(docKind) : '',
       ]
         .filter(Boolean)
         .join('\n\n');
 
-      const context = fitToContext(payloadMessages, conversation.numCtx);
+      const context = fitToContext(payloadMessages, numCtx);
       if (systemPrompt) {
         context.unshift({ role: 'system', content: systemPrompt });
       }
@@ -415,13 +526,35 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
       const raw = reply.raw;
       const send = makeSender(raw);
 
-      send('meta', { conversationId: id, userMessage, title, documentKind: docKind });
+      send('meta', {
+        conversationId: id,
+        userMessage,
+        title,
+        documentKind: docKind,
+        attachments: store.listAttachmentsForMessage(userMessage?.id ?? '').map(toClientAttachment),
+        numCtx: grownContext,
+      });
 
       const controller = new AbortController();
       const onClose = () => controller.abort();
+      const onError = () => controller.abort();
       raw.on('close', onClose);
+      // Sin listener, un error al escribir tras cerrar el cliente tumbaría el proceso.
+      raw.on('error', onError);
+
+      // Mantiene la conexión viva mientras el modelo piensa (puede haber varios
+      // segundos sin ningún evento).
+      const heartbeat = startHeartbeat(raw);
 
       const timeout = setTimeout(() => controller.abort(), config.streamTimeoutMs);
+
+      // Si Ollama no manda nada en este tiempo, la petición queda colgada.
+      // Se corta con un mensaje claro en vez de dejar la interfaz en «pensando».
+      const firstTokenMs = 240_000;
+      let idle: NodeJS.Timeout | null = setTimeout(() => {
+        failureStalled = true;
+        controller.abort();
+      }, firstTokenMs);
 
       modelStarted(conversation.model);
 
@@ -430,6 +563,7 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
       let stats: Record<string, unknown> | null = null;
       let finished = false;
       let failure: string | null = null;
+      let failureStalled = false;
 
       try {
         const stream = chatStream(
@@ -438,13 +572,20 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
             messages: context,
             stream: true,
             ...(modelInfo.capabilities.includes('thinking') ? { think: true } : {}),
-            options: { temperature: conversation.temperature, num_ctx: conversation.numCtx },
+            options: { temperature: conversation.temperature, num_ctx: numCtx },
           },
           controller.signal
         );
 
         for await (const chunk of stream) {
           if (chunk.error) throw new Error(chunk.error);
+
+          // Un trozo nuevo reinicia la espera: la generación avanza.
+          if (idle) clearTimeout(idle);
+          idle = setTimeout(() => {
+            failureStalled = true;
+            controller.abort();
+          }, 120_000);
 
           if (chunk.message?.thinking) {
             thinking += chunk.message.thinking;
@@ -461,13 +602,20 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
           }
         }
       } catch (err) {
-        if (!controller.signal.aborted) {
+        if (failureStalled) {
+          failure = 'El modelo no respondió a tiempo. Vuelve a intentarlo.';
+          send('error', { message: failure });
+        } else if (!controller.signal.aborted) {
           failure = err instanceof Error ? err.message : 'Error desconocido al hablar con Ollama';
           send('error', { message: failure });
         }
       } finally {
+        clearInterval(heartbeat);
+        if (idle) clearTimeout(idle);
         clearTimeout(timeout);
         raw.off('close', onClose);
+        // El listener de error se queda: si el socket falla al vaciar los
+        // últimos bytes, sin él el proceso moriría por un 'error' no capturado.
         modelFinished(conversation.model);
       }
 

@@ -1,0 +1,79 @@
+# IA Local detrás de Nginx con TLS (contenedor nginx:1.27-alpine).
+#
+# Plantilla: el entrypoint de la imagen sustituye ${SERVER_NAME} y
+# ${HTTPS_PORT_SUFFIX} con las variables de entorno y genera
+# /etc/nginx/conf.d/default.conf. Se monta en /etc/nginx/templates/.
+#
+# Variables:
+#   SERVER_NAME        nombre DNS del certificado (por ejemplo ia.etecsa.cu)
+#   HTTPS_PORT_SUFFIX  "" si HTTPS está en 443; ":8443" si se publica en 8443
+#
+# Los certificados se montan en /etc/nginx/certs:
+#   tls.crt  -> certificado del servidor (puede incluir la cadena intermedia)
+#   tls.key  -> clave privada
+
+# DNS interno de Docker Compose. Permite que Nginx vuelva a resolver el
+# contenedor `localia` si se recrea (nueva IP) sin reiniciar Nginx.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+server {
+    listen 80;
+    # listen [::]:80;
+    server_name ${SERVER_NAME};
+
+    # El sufijo conserva el puerto cuando HTTPS no está en 443. Sin él,
+    # http://ia.etecsa.cu redirigiría a un 443 que puede ser de otro servicio.
+    return 301 https://$host${HTTPS_PORT_SUFFIX}$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    # listen [::]:443 ssl;
+    http2 on;
+    server_name ${SERVER_NAME};
+
+    ssl_certificate     /etc/nginx/certs/tls.crt;
+    ssl_certificate_key /etc/nginx/certs/tls.key;
+
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_ciphers         HIGH:!aNULL:!MD5;
+    ssl_session_cache   shared:localia:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+    ssl_stapling        off;  # La VM no tiene Internet para validar OCSP.
+
+    server_tokens off;
+    client_max_body_size 4m;
+
+    # Opcional. Actívalo solo cuando el certificado y la CA interna sean
+    # estables: HSTS impide saltarse el aviso de certificado en los clientes.
+    # add_header Strict-Transport-Security "max-age=15552000" always;
+
+    location / {
+        # Variable + resolver: si `localia` se recrea, Nginx usa la IP nueva.
+        set $localia_upstream http://localia:3000;
+        proxy_pass $localia_upstream;
+        proxy_http_version 1.1;
+
+        # Muy importante: conservar el puerto. El backend compara el Origin
+        # del navegador con el header Host. Si usas $host y publicas en 8443,
+        # el POST de login falla con 403 "Origen no permitido".
+        proxy_set_header Host              $http_host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $http_host;
+        proxy_set_header Connection        "";
+
+        # SSE (streaming token a token): sin buffering y con timeout mayor
+        # que STREAM_TIMEOUT_MS (600 s por defecto).
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_connect_timeout 10s;
+        proxy_read_timeout 660s;
+        proxy_send_timeout 660s;
+
+        # Evita que Nginx comprima/buferice el flujo SSE.
+        gzip off;
+    }
+}

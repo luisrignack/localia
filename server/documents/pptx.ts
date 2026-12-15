@@ -8,7 +8,8 @@ export interface PptxInput {
   date?: Date;
 }
 
-const ACCENT = 'C2653F';
+const ACCENT = '083480';
+const CYAN = '00CCFF';
 const INK = '1F2328';
 const BODY = '374151';
 const MUTED = '6B7280';
@@ -110,6 +111,13 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
     h: 7.5,
     fill: { color: ACCENT },
   });
+  cover.addShape(pptx.ShapeType.rect, {
+    x: 0.18,
+    y: 0,
+    w: 0.06,
+    h: 7.5,
+    fill: { color: CYAN },
+  });
   cover.addText(title, {
     x: 0.9,
     y: 2.1,
@@ -172,7 +180,7 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
         y: 1.16,
         w: 1.1,
         h: 0.05,
-        fill: { color: ACCENT },
+        fill: { color: CYAN },
       });
     }
 

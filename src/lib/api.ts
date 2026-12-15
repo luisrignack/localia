@@ -1,4 +1,5 @@
 import type {
+  AttachmentMeta,
   Conversation,
   DocumentMeta,
   Message,
@@ -70,8 +71,44 @@ async function request<T>(
 /* Autenticación                                                       */
 /* ------------------------------------------------------------------ */
 
+async function uploadFile(file: File): Promise<AttachmentMeta> {
+  const res = await fetch(`/api/attachments?name=${encodeURIComponent(file.name)}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+      'x-csrf-token': csrfToken(),
+    },
+    body: file,
+    credentials: 'same-origin',
+    // Sin límite, una subida colgada deja el botón de enviar bloqueado.
+    signal: AbortSignal.timeout(120_000),
+  });
+
+  if (res.status === 401) window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+
+  if (!res.ok) {
+    let message = `Error ${res.status}`;
+    try {
+      const data = (await res.json()) as { error?: string };
+      if (data?.error) message = data.error;
+    } catch {
+      /* respuesta sin JSON */
+    }
+    throw new ApiError(res.status, message);
+  }
+
+  const data = (await res.json()) as { attachment: AttachmentMeta };
+  return data.attachment;
+}
+
 export const api = {
   status: () => request<StatusResponse>('/api/status'),
+
+  uploadFile,
+
+  deleteAttachment: (id: string) =>
+    request<void>(`/api/attachments/${id}`, { method: 'DELETE' }),
 
   login: (username: string, password: string) =>
     request<{ user: User }>('/api/auth/login', {
@@ -158,6 +195,9 @@ export const api = {
   createUser: (input: { username: string; password: string; displayName?: string; role?: 'admin' | 'user' }) =>
     request<{ user: User }>('/api/admin/users', { method: 'POST', body: input }),
 
+  updateUserRole: (id: string, role: 'admin' | 'user') =>
+    request<{ user: User }>(`/api/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
+
   resetPassword: (id: string, password: string) =>
     request<{ ok: true }>(`/api/admin/users/${id}/password`, {
       method: 'POST',
@@ -177,6 +217,8 @@ export interface StreamHandlers {
     userMessage: Message | null;
     title: string;
     documentKind?: 'docx' | 'pptx' | null;
+    attachments?: AttachmentMeta[];
+    numCtx?: number | null;
   }) => void;
   onThinking?: (text: string) => void;
   onToken?: (text: string) => void;
@@ -194,7 +236,12 @@ export interface StreamHandlers {
 
 export async function streamMessage(
   conversationId: string,
-  body: { content?: string; regenerate?: boolean; document?: 'docx' | 'pptx' },
+  body: {
+    content?: string;
+    regenerate?: boolean;
+    document?: 'docx' | 'pptx';
+    attachmentIds?: string[];
+  },
   handlers: StreamHandlers,
   signal: AbortSignal
 ): Promise<void> {

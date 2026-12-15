@@ -22,6 +22,8 @@ db.exec(`
     display_name  TEXT NOT NULL DEFAULT '',
     password_hash TEXT NOT NULL,
     role          TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('admin','user')),
+    source        TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local','ldap')),
+    email         TEXT,
     created_at    TEXT NOT NULL,
     last_login_at TEXT
   );
@@ -80,6 +82,27 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_documents_conv ON documents(conversation_id);
   CREATE INDEX IF NOT EXISTS idx_documents_msg ON documents(message_id);
   CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
+
+  -- Archivos que sube el usuario para analizarlos. Se guarda solo el texto
+  -- extraído: el archivo original no se conserva. Sin mensaje todavía,
+  -- conversation_id y message_id son NULL y la fila se borra si se abandona.
+  CREATE TABLE IF NOT EXISTS attachments (
+    id              TEXT PRIMARY KEY,
+    user_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id TEXT REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id      TEXT REFERENCES messages(id) ON DELETE CASCADE,
+    filename        TEXT NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('txt','docx','xlsx','pdf')),
+    bytes           INTEGER NOT NULL,
+    chars           INTEGER NOT NULL,
+    truncated       INTEGER NOT NULL DEFAULT 0,
+    text            TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_attachments_conv ON attachments(conversation_id);
+  CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(message_id);
+  CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id);
 `);
 
 // Migración: enlaces públicos para compartir conversaciones.
@@ -88,6 +111,16 @@ if (!conversationColumns.some((column) => column.name === 'share_token')) {
   db.exec('ALTER TABLE conversations ADD COLUMN share_token TEXT');
 }
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conversations_share ON conversations(share_token);');
+
+// Migración: cuentas locales y cuentas autenticadas por LDAP. Las cuentas
+// LDAP no tienen contraseña local y su correo viene del directorio.
+const userColumns = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+if (!userColumns.some((column) => column.name === 'source')) {
+  db.exec("ALTER TABLE users ADD COLUMN source TEXT NOT NULL DEFAULT 'local'");
+}
+if (!userColumns.some((column) => column.name === 'email')) {
+  db.exec('ALTER TABLE users ADD COLUMN email TEXT');
+}
 
 export const nowIso = (): string => new Date().toISOString();
 export const uid = (): string => randomUUID();

@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Prepara el paquete de despliegue sin Internet de IA Local.
+#
+# Se ejecuta en una máquina CON Internet y en la raíz del repositorio:
+#
+#   ./deploy/offline/scripts/prepare-bundle.sh \
+#     --domain ia.etecsa.cu --ip 10.0.0.50
+#
+# Genera deploy/offline/bundle/ con:
+#   - Imagen Docker de la app, Nginx y Ollama
+#   - Modelos de Ollama exportados desde un volumen temporal
+#   - Copia consistente de data/ (base de datos + documentos)
+#   - Certificados de una CA interna
+#   - docker-compose.yml, configuración de Nginx, variables de entorno
+#   - install.sh para la VM y SHA256SUMS
+#
+# En la VM aislada solo hay que copiar el directorio y ejecutar install.sh.
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
+cd "$ROOT"
+
+VERSION="${VERSION:-$(node -p "require('./package.json').version" 2>/dev/null || echo 2.0.0)}"
+DOMAIN="${DOMAIN:-localia.lan}"
+OUT="${OUT:-$ROOT/deploy/offline/bundle}"
+NGINX_IMAGE="${NGINX_IMAGE:-nginx:1.27-alpine}"
+OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.30.10}"
+MODELS_VOLUME="${MODELS_VOLUME:-}"
+HTTP_PORT="${HTTP_PORT:-80}"
+HTTPS_PORT="${HTTPS_PORT:-443}"
+FORCE=0
+IPS=()
+MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat)
+
+usage() {
+  cat <<'EOF'
+Uso: prepare-bundle.sh [opciones]
+
+Opciones:
+  --domain NOMBRE    Nombre DNS del certificado y de Nginx (defecto: localia.lan)
+  --ip IP            IP adicional del certificado (repetible)
+  --version X.Y.Z    Etiqueta de la imagen de la app (defecto: package.json)
+  --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto los dos gemma4)
+  --models-volume V  Reutiliza un volumen Docker de Ollama ya descargado
+  --http-port N      Puerto HTTP publicado en la VM (defecto: 80)
+  --https-port N     Puerto HTTPS publicado en la VM (defecto: 443; usa 8443 si está ocupado)
+  --output DIR       Directorio del paquete (defecto: deploy/offline/bundle)
+  --force            Sobrescribe un paquete existente (conserva la CA generada)
+  -h, --help         Muestra esta ayuda
+
+Variables equivalentes: VERSION, DOMAIN, OUT, NGINX_IMAGE, OLLAMA_IMAGE,
+MODELS_VOLUME, HTTP_PORT, HTTPS_PORT.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --domain) DOMAIN="$2"; shift 2 ;;
+    --ip) IPS+=("$2"); shift 2 ;;
+    --version) VERSION="$2"; shift 2 ;;
+    --model) if [[ ${#MODELS[@]} -eq 2 && "${MODELS[0]}" == "gemma4:e4b-it-qat" && "${MODELS[1]}" == "gemma4:e2b-it-qat" ]]; then MODELS=(); fi; MODELS+=("$2"); shift 2 ;;
+    --models-volume) MODELS_VOLUME="$2"; shift 2 ;;
+    --http-port) HTTP_PORT="$2"; shift 2 ;;
+    --https-port) HTTPS_PORT="$2"; shift 2 ;;
+    --output) OUT="$2"; shift 2 ;;
+    --force) FORCE=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Opción desconocida: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+IMAGE="localia:$VERSION"
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+is_port() { [[ "$1" =~ ^[0-9]+$ ]] && (( 10#$1 >= 1 && 10#$1 <= 65535 )); }
+is_port "$HTTP_PORT" || die "--http-port debe ser un puerto entre 1 y 65535"
+is_port "$HTTPS_PORT" || die "--https-port debe ser un puerto entre 1 y 65535"
+if [[ "$HTTP_PORT" == "$HTTPS_PORT" ]]; then
+  die "HTTP_PORT y HTTPS_PORT no pueden ser el mismo puerto"
+fi
+
+# El redirect HTTP -> HTTPS de Nginx necesita el puerto público cuando no es 443.
+if [[ "$HTTPS_PORT" == "443" ]]; then
+  HTTPS_PORT_SUFFIX=""
+else
+  HTTPS_PORT_SUFFIX=":$HTTPS_PORT"
+fi
+
+command -v docker >/dev/null || die "se necesita Docker en esta máquina"
+command -v openssl >/dev/null || die "se necesita OpenSSL para generar los certificados"
+docker compose version >/dev/null 2>&1 || die "se necesita Docker Compose v2"
+command -v node >/dev/null || die "se necesita Node.js 24 (para la copia consistente de SQLite)"
+node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' \
+  || die "se necesita Node.js 24 o superior"
+
+if [[ -d "$OUT" ]] && [[ -n "$(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]] && [[ "$FORCE" -ne 1 ]]; then
+  die "$OUT ya existe y no está vacío. Usa --force para sobrescribirlo."
+fi
+
+mkdir -p "$OUT/nginx" "$OUT/scripts" "$OUT/certs" "$OUT/native"
+chmod 700 "$OUT/certs"
+
+AVAIL_KB=$(df -Pk "$OUT" | awk 'NR==2 {print $4}')
+if [[ -n "$AVAIL_KB" && "$AVAIL_KB" -lt 15728640 ]]; then
+  echo "Aviso: quedan $((AVAIL_KB / 1024 / 1024)) GB libres en $OUT;"
+  echo "        el paquete completo (imágenes + modelos + datos) necesita unos 15 GB."
+fi
+
+echo
+echo "==> 1/7 Construyendo la imagen de la aplicación ($IMAGE)"
+docker build -t "$IMAGE" "$ROOT"
+
+echo
+echo "==> 2/7 Descargando imágenes auxiliares"
+# En una máquina que ya usa la app (o con un mirror caído) las imágenes pueden
+# estar locales: se evita una descarga innecesaria y un fallo del registry.
+pull_if_missing() {
+  if docker image inspect "$1" >/dev/null 2>&1; then
+    echo "    $1 ya está local; no se descarga"
+  else
+    docker pull "$1"
+  fi
+}
+pull_if_missing "$NGINX_IMAGE"
+pull_if_missing "$OLLAMA_IMAGE"
+
+echo
+echo "==> 3/7 Exportando imágenes a $OUT"
+if command -v zstd >/dev/null; then
+  IMAGES_FILE="localia-images-$VERSION.tar.zst"
+  docker save "$IMAGE" "$NGINX_IMAGE" "$OLLAMA_IMAGE" | zstd -T0 -3 -f -o "$OUT/$IMAGES_FILE"
+else
+  IMAGES_FILE="localia-images-$VERSION.tar"
+  docker save "$IMAGE" "$NGINX_IMAGE" "$OLLAMA_IMAGE" -o "$OUT/$IMAGES_FILE"
+fi
+
+echo
+echo "==> 4/7 Exportando modelos de Ollama"
+EXPORT_VOLUME="localia-models-export-$$"
+cleanup() {
+  if [[ "${CREATED_VOLUME:-0}" -eq 1 ]]; then
+    docker volume rm "$EXPORT_VOLUME" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "${TMP_DATA:-}" ]]; then
+    rm -rf "$TMP_DATA"
+  fi
+}
+trap cleanup EXIT
+
+if [[ -n "$MODELS_VOLUME" ]]; then
+  SOURCE_VOLUME="$MODELS_VOLUME"
+  echo "    Reutilizando el volumen $SOURCE_VOLUME"
+else
+  docker volume create "$EXPORT_VOLUME" >/dev/null
+  CREATED_VOLUME=1
+  for model in "${MODELS[@]}"; do
+    echo "    Descargando $model..."
+    docker run --rm -v "$EXPORT_VOLUME:/root/.ollama" "$OLLAMA_IMAGE" pull "$model"
+  done
+  SOURCE_VOLUME="$EXPORT_VOLUME"
+fi
+
+docker run --rm --entrypoint sh \
+  -v "$SOURCE_VOLUME:/models:ro" -v "$OUT:/backup" "$OLLAMA_IMAGE" \
+  -c 'tar -C /models -cf /backup/ollama-models.tar models'
+
+echo
+echo "==> 5/7 Copiando los datos (copia consistente de SQLite)"
+TMP_DATA="$(mktemp -d)"
+if [[ -f "$ROOT/data/localia.db" ]]; then
+  SRC_DB="$ROOT/data/localia.db" DEST_DB="$TMP_DATA/localia.db" node --input-type=commonjs <<'NODE'
+const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync(process.env.SRC_DB);
+const dest = process.env.DEST_DB.replaceAll("'", "''");
+db.exec(`VACUUM INTO '${dest}'`);
+db.close();
+NODE
+  echo "    Base de datos copiada con VACUUM INTO (sin detener la instancia actual)"
+else
+  echo "    Aviso: no existe data/localia.db; se enviará un paquete de datos vacío"
+fi
+if [[ -d "$ROOT/data/documents" ]]; then
+  cp -a "$ROOT/data/documents" "$TMP_DATA/documents"
+fi
+tar -C "$TMP_DATA" -cf "$OUT/localia-data.tar" .
+
+echo
+echo "==> 6/7 Generando certificados y copiando la configuración"
+CERT_ARGS=("$DOMAIN")
+for ip in "${IPS[@]}"; do CERT_ARGS+=("$ip"); done
+# La CA y su clave se conservan en deploy/offline/certs (ignorado por git).
+# Al paquete solo se copian ca.crt, tls.crt y tls.key.
+CERT_DIR="$ROOT/deploy/offline/certs" "$SCRIPT_DIR/generate-certs.sh" "${CERT_ARGS[@]}"
+cp "$ROOT/deploy/offline/certs/ca.crt" "$ROOT/deploy/offline/certs/tls.crt" \
+   "$ROOT/deploy/offline/certs/tls.key" "$OUT/certs/"
+
+cp "$ROOT/deploy/offline/docker-compose.yml" "$OUT/"
+# Si hay una configuración preparada (LDAP, Ollama, etc.) se envía esa; si no,
+# la plantilla. localia.env queda fuera de SHA256SUMS por ser editable.
+if [[ -f "$ROOT/deploy/offline/localia.env" ]]; then
+  cp "$ROOT/deploy/offline/localia.env" "$OUT/"
+else
+  cp "$ROOT/deploy/offline/localia.env.example" "$OUT/"
+fi
+cp "$ROOT/deploy/offline/nginx/localia.conf.template" "$OUT/nginx/"
+cp "$ROOT/deploy/offline/scripts/generate-certs.sh" "$OUT/scripts/"
+cp "$ROOT/deploy/offline/install.sh" "$OUT/"
+# Opción nativa sin Docker: unidad systemd y Nginx del sistema.
+cp "$ROOT/deploy/localia.service" "$ROOT/deploy/nginx.conf.example" "$OUT/native/"
+cp "$ROOT/deploy/offline/README.md" "$OUT/LEEME.md"
+chmod +x "$OUT/install.sh" "$OUT/scripts/generate-certs.sh"
+
+cat > "$OUT/.env" <<EOF
+# Variables que lee docker compose en la VM.
+LOCALIA_IMAGE=$IMAGE
+OLLAMA_IMAGE=$OLLAMA_IMAGE
+NGINX_IMAGE=$NGINX_IMAGE
+HTTP_PORT=$HTTP_PORT
+HTTPS_PORT=$HTTPS_PORT
+SERVER_NAME=$DOMAIN
+HTTPS_PORT_SUFFIX=$HTTPS_PORT_SUFFIX
+EOF
+
+cat > "$OUT/bundle.conf" <<EOF
+# Generado por prepare-bundle.sh
+LOCALIA_VERSION=$VERSION
+LOCALIA_IMAGE=$IMAGE
+OLLAMA_IMAGE=$OLLAMA_IMAGE
+NGINX_IMAGE=$NGINX_IMAGE
+DOMAIN=$DOMAIN
+HTTP_PORT=$HTTP_PORT
+HTTPS_PORT=$HTTPS_PORT
+HTTPS_PORT_SUFFIX=$HTTPS_PORT_SUFFIX
+IMAGES_FILE=$IMAGES_FILE
+EOF
+
+echo
+echo "==> 7/7 Calculando sumas de comprobación"
+(
+  cd "$OUT"
+  # .env y localia.env son configuración editable: no entran en la integridad.
+  find . -type f ! -name SHA256SUMS ! -name .env ! -name localia.env \
+    -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+)
+
+echo
+echo "Paquete listo: $OUT"
+du -sh "$OUT"
+echo
+echo "Puertos publicados en la VM: HTTP $HTTP_PORT · HTTPS $HTTPS_PORT"
+echo "Siguiente paso, desde esta máquina:"
+echo "  scp -r \"$OUT\" usuario@<IP-DE-LA-VM>:/opt/"
+echo
+echo "Y en la VM aislada:"
+echo "  cd /opt/$(basename "$OUT") && sudo ./install.sh"

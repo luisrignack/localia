@@ -2,16 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { Loader2, LockKeyhole } from 'lucide-react';
 import { api, ApiError } from '../lib/api.ts';
 import type { User } from '../lib/types.ts';
-import { Button, Field } from '../components/ui.tsx';
+import { Button } from '../components/ui.tsx';
 
 interface Props {
   setup: boolean;
-  appName: string;
   version: string | null;
   onAuthenticated: (user: User) => void;
 }
 
-export default function LoginPage({ setup, appName, version, onAuthenticated }: Props) {
+export default function LoginPage({ setup, version, onAuthenticated }: Props) {
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -42,42 +41,54 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
   };
 
   const inputClass =
-    'h-9.5 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none';
+    'h-11 w-full rounded-md border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none';
+  const labelClass =
+    'mb-1.5 flex items-baseline justify-between gap-3 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted';
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center overflow-hidden bg-surface-2 px-4 py-10">
-      <img
-        src="/brand/etecsa-mark.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 -right-20 w-[340px] opacity-[0.05] dark:hidden"
-      />
-      <img
-        src="/brand/etecsa-mark-dark.png"
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute -bottom-24 -right-20 hidden w-[340px] opacity-[0.08] dark:block"
-      />
+    <div className="flex min-h-dvh flex-col bg-canvas px-5 py-6 sm:px-10 sm:py-9">
+      <header className="flex items-center justify-between gap-4">
+        <img src="/brand/etecsa-logo.png" alt="ETECSA" className="h-8 w-auto dark:hidden" />
+        <img src="/brand/etecsa-logo-dark.png" alt="ETECSA" className="hidden h-8 w-auto dark:block" />
+        <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] text-faint">
+          {version ? `Ollama ${version}` : 'Red local'}
+        </span>
+      </header>
 
-      <div className="relative w-full max-w-[380px]">
-        <div className="mb-7 flex flex-col items-center gap-4 text-center">
-          <img src="/brand/etecsa-logo.png" alt="ETECSA" className="h-10 w-auto dark:hidden" />
-          <img src="/brand/etecsa-logo-dark.png" alt="ETECSA" className="hidden h-10 w-auto dark:block" />
-          <div>
-            <h1 className="text-[22px] font-semibold tracking-[-0.02em]">{appName}</h1>
-            <p className="mt-0.5 text-[13px] text-muted">
-              {setup ? 'Crea la cuenta de administrador para empezar' : 'Asistente de inteligencia artificial de ETECSA'}
+      <div className="flex flex-1 items-center">
+        <div className="mx-auto grid w-full max-w-5xl gap-10 py-10 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-20 lg:py-0">
+          <div className="max-w-xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">IA Local</p>
+            <h1 className="mt-3 text-[36px] font-semibold leading-[1.03] tracking-[-0.035em] text-ink-soft sm:text-[46px]">
+              {setup ? (
+                <>
+                  Crea la cuenta
+                  <br />
+                  de <span className="text-accent">administrador</span>
+                </>
+              ) : (
+                <>
+                  Accede a
+                  <br />
+                  <span className="text-accent">IA Local</span>
+                </>
+              )}
+            </h1>
+            <span className="mt-5 block h-[3px] w-11 rounded-full bg-cyan" aria-hidden="true" />
+            <p className="mt-5 max-w-[36ch] text-[14px] leading-relaxed text-muted">
+              {setup
+                ? 'Es el primer arranque de la plataforma. Esta cuenta tendrá permisos de administración y podrá crear las demás.'
+                : 'Modelos de lenguaje que se ejecutan dentro de la red de ETECSA. Las conversaciones no salen de la infraestructura.'}
             </p>
           </div>
-        </div>
 
-        <form
-          onSubmit={submit}
-          className="rounded-xl border border-line bg-surface p-5 shadow-[var(--shadow-soft)]"
-          noValidate
-        >
-          <div className="space-y-4">
-            <Field label="Usuario">
+          <form
+            onSubmit={submit}
+            noValidate
+            className="w-full max-w-[340px] justify-self-start lg:justify-self-center"
+          >
+            <label className="block">
+              <span className={labelClass}>Usuario</span>
               <input
                 value={username}
                 onChange={(event) => setUsername(event.target.value)}
@@ -89,10 +100,14 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
                 maxLength={32}
                 placeholder="tu.usuario"
               />
-            </Field>
+            </label>
 
             {setup && (
-              <Field label="Nombre visible" hint="opcional">
+              <label className="mt-3.5 block">
+                <span className={labelClass}>
+                  Nombre visible
+                  <span className="font-normal normal-case tracking-normal text-faint">opcional</span>
+                </span>
                 <input
                   value={displayName}
                   onChange={(event) => setDisplayName(event.target.value)}
@@ -101,10 +116,16 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
                   maxLength={60}
                   placeholder="Tu nombre"
                 />
-              </Field>
+              </label>
             )}
 
-            <Field label="Contraseña" hint={setup ? 'mínimo 8 caracteres' : undefined}>
+            <label className="mt-3.5 block">
+              <span className={labelClass}>
+                Contraseña
+                {setup && (
+                  <span className="font-normal normal-case tracking-normal text-faint">mínimo 8 caracteres</span>
+                )}
+              </span>
               <input
                 type="password"
                 value={password}
@@ -114,10 +135,11 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
                 required
                 minLength={setup ? 8 : 1}
               />
-            </Field>
+            </label>
 
             {setup && (
-              <Field label="Repetir contraseña">
+              <label className="mt-3.5 block">
+                <span className={labelClass}>Repetir contraseña</span>
                 <input
                   type="password"
                   value={confirm}
@@ -126,27 +148,36 @@ export default function LoginPage({ setup, appName, version, onAuthenticated }: 
                   autoComplete="new-password"
                   required
                 />
-              </Field>
+              </label>
             )}
 
             {error && (
-              <p className="rounded-sm bg-danger/10 px-3 py-2 text-[12.5px] text-danger" role="alert">
+              <p className="mt-3.5 rounded-sm bg-danger/10 px-3 py-2 text-[12.5px] text-danger" role="alert">
                 {error}
               </p>
             )}
 
-            <Button type="submit" variant="primary" className="h-10 w-full justify-center" disabled={loading}>
+            <Button
+              type="submit"
+              variant="primary"
+              className="mt-5 h-11 w-full justify-center text-[14px]"
+              disabled={loading}
+            >
               {loading ? <Loader2 size={16} className="animate-spin" /> : <LockKeyhole size={15} />}
               {setup ? 'Crear administrador' : 'Entrar'}
             </Button>
-          </div>
-        </form>
 
-        <p className="mt-4 text-center text-[11.5px] text-faint">
-          {version ? `Ollama ${version} · ` : ''}
-          Plataforma interna de ETECSA · Todo se ejecuta en tu red local.
-        </p>
+            <p className="mt-3 text-center text-[11.5px] text-faint">
+              {setup ? 'Sin registro abierto' : 'Las cuentas las crea un administrador'}
+            </p>
+          </form>
+        </div>
       </div>
+
+      <footer className="flex flex-col gap-1 text-[11px] text-faint sm:flex-row sm:items-center sm:justify-between">
+        <span>Plataforma interna de ETECSA</span>
+        <span>Todo se ejecuta en tu red local</span>
+      </footer>
     </div>
   );
 }

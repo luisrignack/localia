@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { KeyRound, Trash2, UserPlus } from 'lucide-react';
+import { KeyRound, Shield, ShieldOff, Trash2, UserPlus } from 'lucide-react';
 import type { User } from '../lib/types.ts';
 import { api, ApiError } from '../lib/api.ts';
 import { useToast } from '../lib/toast.tsx';
@@ -70,6 +70,21 @@ export default function UsersDialog({ open, currentUser, onClose }: Props) {
     }
   };
 
+  const changeRole = async (user: User, role: 'admin' | 'user') => {
+    try {
+      await api.updateUserRole(user.id, role);
+      push(
+        role === 'admin'
+          ? `${user.displayName} ahora es administrador`
+          : `${user.displayName} ya no es administrador`,
+        'success'
+      );
+      await load();
+    } catch (err) {
+      push(err instanceof ApiError ? err.message : 'No se pudo cambiar el rol', 'error');
+    }
+  };
+
   const saveReset = async (user: User) => {
     try {
       await api.resetPassword(user.id, resetPassword);
@@ -87,7 +102,7 @@ export default function UsersDialog({ open, currentUser, onClose }: Props) {
       open={open}
       onClose={onClose}
       title="Usuarios"
-      description="Solo los administradores pueden crear cuentas y restablecer contraseñas."
+      description="Solo los administradores pueden crear cuentas, asignar roles y restablecer contraseñas locales."
       size="lg"
       footer={
         <Button variant="secondary" onClick={onClose}>
@@ -109,27 +124,50 @@ export default function UsersDialog({ open, currentUser, onClose }: Props) {
                       {user.displayName.slice(0, 2).toUpperCase()}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13.5px] font-medium">
-                        {user.displayName}
-                        {user.id === currentUser.id && <span className="ml-2 text-[11px] text-faint">(tú)</span>}
+                      <p className="flex items-center gap-2 truncate text-[13.5px] font-medium">
+                        <span className="truncate">{user.displayName}</span>
+                        {user.source === 'ldap' && (
+                          <span className="shrink-0 rounded-full bg-cyan/10 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-cyan uppercase">
+                            LDAP
+                          </span>
+                        )}
+                        {user.id === currentUser.id && <span className="shrink-0 text-[11px] text-faint">(tú)</span>}
                       </p>
                       <p className="truncate text-[11.5px] text-faint">
                         @{user.username} · {user.role === 'admin' ? 'Administrador' : 'Usuario'} · desde{' '}
                         {formatDate(user.createdAt)}
+                        {user.email ? ` · ${user.email}` : ''}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setResetId(resetId === user.id ? null : user.id);
-                        setResetPassword('');
-                      }}
-                      className="rounded-sm p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
-                      title="Restablecer contraseña"
-                      aria-label={`Restablecer contraseña de ${user.displayName}`}
-                    >
-                      <KeyRound size={15} />
-                    </button>
+                    {user.id !== currentUser.id && (
+                      <button
+                        type="button"
+                        onClick={() => changeRole(user, user.role === 'admin' ? 'user' : 'admin')}
+                        className="rounded-sm p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
+                        title={user.role === 'admin' ? 'Quitar rol de administrador' : 'Hacer administrador'}
+                        aria-label={
+                          user.role === 'admin'
+                            ? `Quitar rol de administrador a ${user.displayName}`
+                            : `Hacer administrador a ${user.displayName}`
+                        }
+                      >
+                        {user.role === 'admin' ? <ShieldOff size={15} /> : <Shield size={15} />}
+                      </button>
+                    )}
+                    {user.source !== 'ldap' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setResetId(resetId === user.id ? null : user.id);
+                          setResetPassword('');
+                        }}
+                        className="rounded-sm p-1.5 text-muted transition hover:bg-surface-2 hover:text-ink"
+                        title="Restablecer contraseña"
+                        aria-label={`Restablecer contraseña de ${user.displayName}`}
+                      >
+                        <KeyRound size={15} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => remove(user)}

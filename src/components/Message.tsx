@@ -1,5 +1,16 @@
-import { useState } from 'react';
-import { Check, Copy, Download, FileText, Loader2, Presentation, RotateCcw, Square } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Loader2,
+  Paperclip,
+  Presentation,
+  RotateCcw,
+  Square,
+} from 'lucide-react';
 import type { DocumentMeta, Message } from '../lib/types.ts';
 import { copyText } from '../lib/utils.ts';
 import { formatBytes, formatClock, tokensPerSecond } from '../lib/format.ts';
@@ -96,10 +107,28 @@ function DocumentCard({ document }: { document: DocumentMeta }) {
 }
 
 export function UserMessageItem({ message }: { message: Message }) {
+  const files = message.attachments ?? [];
+
   return (
     <div className="anim-in flex justify-end py-3">
       <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[16px] rounded-br-[6px] border border-line bg-surface-2 px-4 py-2.5 text-[14.5px] text-ink">
         {message.content}
+        {files.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
+            {files.map((file) => (
+              <span
+                key={file.id}
+                className="inline-flex max-w-[230px] items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[11.5px] font-normal text-muted"
+                title={`${file.filename} · ${formatBytes(file.bytes)}`}
+              >
+                <span className="text-faint" aria-hidden="true">
+                  {file.kind === 'xlsx' ? <FileSpreadsheet size={12} /> : <Paperclip size={12} />}
+                </span>
+                <span className="truncate">{file.filename}</span>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -231,6 +260,17 @@ export function LiveAssistantMessage({
   model: string;
   streaming: boolean;
 }) {
+  // El primer token puede tardar si el modelo aún se está cargando en memoria.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!streaming || content || thinking) {
+      setSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlow(true), 45_000);
+    return () => window.clearTimeout(timer);
+  }, [streaming, content, thinking]);
+
   return (
     <div className="anim-in py-3">
       <div className="mb-1.5 flex items-center gap-2">
@@ -254,7 +294,9 @@ export function LiveAssistantMessage({
                 <span>·</span>
                 <span>·</span>
               </span>
-              <span>pensando</span>
+              <span>
+                {slow ? 'el modelo se está cargando, puede tardar un minuto' : 'pensando'}
+              </span>
             </div>
           )
         )}

@@ -6,8 +6,10 @@ data
 .env.*
 *.log
 *.png
+!public/brand/*.png
 .playwright-mcp
 coverage
+certs
 tests
 deploy
 README.md

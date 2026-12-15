@@ -1,0 +1,213 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+// Ollama de mentira: responde a /api/tags, /api/ps, /api/version y /api/chat.
+// Permite probar el streaming SSE sin un modelo real.
+const calls: string[] = [];
+
+const ollama = createServer((req, res) => {
+  calls.push(`${req.method} ${req.url}`);
+
+  if (req.url === '/api/version') {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ version: '0.0.0-test' }));
+    return;
+  }
+
+  if (req.url === '/api/tags') {
+    res.setHeader('content-type', 'application/json');
+    res.end(
+      JSON.stringify({
+        models: [
+          {
+            name: 'gemma4:e2b-it-qat',
+            modified_at: '2026-01-01T00:00:00Z',
+            size: 1024,
+            details: { parameter_size: '2B', quantization_level: 'Q4' },
+            capabilities: ['completion', 'thinking'],
+          },
+        ],
+      })
+    );
+    return;
+  }
+
+  if (req.url === '/api/ps') {
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ models: [] }));
+    return;
+  }
+
+  if (req.url === '/api/chat') {
+    req.resume();
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'pienso' } }) + '\n');
+    res.write(JSON.stringify({ message: { role: 'assistant', content: '# Título\n\n' } }) + '\n');
+    res.write(JSON.stringify({ message: { role: 'assistant', content: 'Texto de respuesta.' } }) + '\n');
+    res.end(JSON.stringify({ done: true, done_reason: 'stop', eval_count: 3 }) + '\n');
+    return;
+  }
+
+  res.statusCode = 404;
+  res.end();
+});
+
+await new Promise<void>((resolve) => ollama.listen(0, '127.0.0.1', resolve));
+const ollamaPort = (ollama.address() as AddressInfo).port;
+
+const dataDir = mkdtempSync(join(tmpdir(), 'localia-stream-'));
+process.env.DATA_DIR = dataDir;
+process.env.OLLAMA_URL = `http://127.0.0.1:${ollamaPort}`;
+process.env.LOG_LEVEL = 'silent';
+process.env.NODE_ENV = 'test';
+
+const { buildApp } = await import('../server/app.ts');
+const { db } = await import('../server/db.ts');
+const store = await import('../server/store.ts');
+
+const app = await buildApp();
+
+after(async () => {
+  await app.close();
+  db.close();
+  rmSync(dataDir, { recursive: true, force: true });
+  await new Promise<void>((resolve) => ollama.close(() => resolve()));
+});
+
+function readCookie(header: string | string[] | undefined, name: string): string | null {
+  const list = Array.isArray(header) ? header : header ? [header] : [];
+  for (const item of list) {
+    const match = new RegExp(`(?:^|;\\s*)${name}=([^;]+)`).exec(item);
+    if (match) return decodeURIComponent(match[1]);
+  }
+  return null;
+}
+
+function json(res: { body: string }): Record<string, any> {
+  return JSON.parse(res.body) as Record<string, any>;
+}
+
+const status = await app.inject({ method: 'GET', url: '/api/status' });
+const csrf = readCookie(status.headers['set-cookie'], 'localia_csrf');
+assert.ok(csrf, 'status debe emitir la cookie CSRF');
+
+const setup = await app.inject({
+  method: 'POST',
+  url: '/api/setup',
+  headers: { cookie: `localia_csrf=${csrf}`, 'x-csrf-token': csrf! },
+  payload: { username: 'stream', password: 'secreto-stream-123', displayName: 'Stream' },
+});
+assert.equal(setup.statusCode, 200, setup.body);
+
+const session = readCookie(setup.headers['set-cookie'], 'localia_session');
+const sessionCsrf = readCookie(setup.headers['set-cookie'], 'localia_csrf');
+const cookies = `localia_session=${session}; localia_csrf=${sessionCsrf}`;
+const headers = { cookie: cookies, 'x-csrf-token': sessionCsrf! };
+
+const created = await app.inject({
+  method: 'POST',
+  url: '/api/conversations',
+  headers,
+  payload: { model: 'gemma4:e2b-it-qat' },
+});
+assert.equal(created.statusCode, 201, created.body);
+const conversationId = json(created).conversation.id as string;
+
+test('envía el razonamiento y el texto como eventos SSE y guarda la respuesta', async () => {
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversationId}/messages`,
+    headers,
+    payload: { content: 'Cuéntame algo' },
+  });
+
+  assert.equal(res.statusCode, 200, res.body);
+  assert.match(res.headers['content-type'] as string, /text\/event-stream/);
+  assert.match(res.body, /^event: meta$/m);
+  assert.match(res.body, /^event: thinking$/m);
+  assert.match(res.body, /^event: token$/m);
+  assert.match(res.body, /^event: done$/m);
+  assert.match(res.body, /"text":"pienso"/);
+  assert.match(res.body, /"text":"Texto de respuesta\."/);
+
+  const done = res.body
+    .split('\n\n')
+    .find((block) => block.startsWith('event: done')) as string;
+  const payload = JSON.parse(done.split('\ndata: ')[1]) as Record<string, any>;
+  assert.equal(payload.stopped, false);
+  assert.equal(payload.failed, null);
+  assert.equal(payload.message.thinking, 'pienso');
+  assert.equal(payload.message.content, '# Título\n\nTexto de respuesta.');
+
+  const saved = store.listMessages(conversationId);
+  assert.equal(saved.length, 2, 'se guardan la pregunta y la respuesta');
+  assert.equal(saved[1].role, 'assistant');
+  assert.equal(saved[1].model, 'gemma4:e2b-it-qat');
+});
+
+test('regenerar sin mensajes del usuario no borra el historial', async () => {
+  const empty = store.createConversation({ userId: json(setup).user.id, model: 'gemma4:e2b-it-qat' });
+  const orphan = store.addMessage({
+    conversationId: empty.id,
+    role: 'assistant',
+    content: 'Respuesta huérfana que no se debe borrar',
+    model: 'gemma4:e2b-it-qat',
+  });
+
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${empty.id}/messages`,
+    headers,
+    payload: { regenerate: true },
+  });
+
+  assert.equal(res.statusCode, 400, res.body);
+  assert.ok(store.getMessageById(empty.id, orphan.id), 'el mensaje sigue guardado');
+});
+
+test('el listado recorta la vista previa y trata los comodines como texto', async () => {
+  const long = store.createConversation({ userId: json(setup).user.id, model: 'gemma4:e2b-it-qat' });
+  store.addMessage({ conversationId: long.id, role: 'user', content: 'a'.repeat(5000) });
+
+  const list = await app.inject({
+    method: 'GET',
+    url: '/api/conversations',
+    headers: { cookie: cookies },
+  });
+  assert.equal(list.statusCode, 200);
+  const preview = json(list).conversations.find(
+    (item: any) => item.id === long.id
+  ).preview as string;
+  assert.equal(preview.length, store.PREVIEW_CHARS);
+
+  // '%' no debe comportarse como comodín de SQL.
+  const wildcard = await app.inject({
+    method: 'GET',
+    url: '/api/conversations?q=%25',
+    headers: { cookie: cookies },
+  });
+  assert.equal(wildcard.statusCode, 200);
+  assert.equal(json(wildcard).conversations.length, 0);
+
+  const literal = await app.inject({
+    method: 'GET',
+    url: '/api/conversations?q=Cu%C3%A9ntame',
+    headers: { cookie: cookies },
+  });
+  assert.equal(json(literal).conversations.length, 1);
+});
+
+test('la versión de Ollama se cachea entre peticiones', async () => {
+  const before = calls.filter((call) => call.includes('/api/version')).length;
+
+  await app.inject({ method: 'GET', url: '/api/status' });
+  await app.inject({ method: 'GET', url: '/api/status' });
+
+  const after = calls.filter((call) => call.includes('/api/version')).length;
+  assert.equal(after - before, 0, 'no se repite la consulta dentro del TTL');
+});

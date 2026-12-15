@@ -11,7 +11,10 @@ process.env.DATA_DIR = dataDir;
 process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 process.env.LOG_LEVEL = 'silent';
 
-const { hashPassword, verifyPassword } = await import('../server/auth.ts');
+const { hashPassword, hashPasswordAsync, verifyPassword, verifyPasswordAsync } = await import(
+  '../server/auth.ts'
+);
+const { ldapUserFilter } = await import('../server/ldap.ts');
 const { fitToContext } = await import('../server/routes/conversations.ts');
 const { db } = await import('../server/db.ts');
 const { detectDocumentKind, safeFilename } = await import('../server/documents/kind.ts');
@@ -19,6 +22,9 @@ const { parseMarkdown, extractTitle } = await import('../server/documents/parse.
 const { buildDocx } = await import('../server/documents/docx.ts');
 const { buildPptx } = await import('../server/documents/pptx.ts');
 const { buildShareMailto } = await import('../src/lib/share.ts');
+const { greetingFor, pickWelcomeQuestion, readRecentQuestions, rememberQuestion } = await import(
+  '../src/lib/greeting.ts'
+);
 const { PROMPT_CARDS, PROMPT_CATEGORIES, PROMPT_BATCH_SIZE, promptBatchAt, nextPromptBatch } =
   await import('../src/lib/prompts.ts');
 
@@ -46,6 +52,25 @@ test('un hash corrupto no autentica', () => {
   assert.equal(verifyPassword('x', ''), false);
   assert.equal(verifyPassword('x', 'scrypt$1$2$3$zz$zz'), false);
   assert.equal(verifyPassword('x', 'bcrypt$1$2$3$aa$bb'), false);
+});
+
+test('la derivación asíncrona es compatible con la síncrona', async () => {
+  const hash = await hashPasswordAsync('clave-asincrona');
+  assert.equal(await verifyPasswordAsync('clave-asincrona', hash), true);
+  assert.equal(await verifyPasswordAsync('otra-cosa', hash), false);
+  assert.equal(await verifyPasswordAsync('x', ''), false);
+
+  // Los hashes ya guardados (síncronos) siguen siendo válidos.
+  assert.equal(verifyPassword('clave-asincrona', hash), true);
+  assert.equal(await verifyPasswordAsync('clave-sincrona', hashPassword('clave-sincrona')), true);
+});
+
+test('el filtro LDAP neutraliza los caracteres especiales', () => {
+  assert.equal(ldapUserFilter('ana'), '(&(objectClass=person)(uid=ana))');
+
+  const attack = ldapUserFilter('*)(uid=*');
+  assert.ok(!attack.includes('*'), attack);
+  assert.match(attack, /\(uid=\\2a\\29\\28uid=\\2a\)/);
 });
 
 test('fitToContext conserva el mensaje más reciente al recortar', () => {
@@ -223,6 +248,14 @@ test('los lotes de sugerencias rotan y mezclan categorías', () => {
   );
 });
 
+test('los documentos descargables usan la paleta corporativa azul', async () => {
+  for (const file of ['docx.ts', 'pptx.ts']) {
+    const source = await readFile(new URL(`../server/documents/${file}`, import.meta.url), 'utf8');
+    assert.match(source, /const ACCENT = '083480'/);
+    assert.doesNotMatch(source, /C2653F/i);
+  }
+});
+
 test('la interfaz usa la paleta corporativa y arranca en tema claro', async () => {
   const css = await readFile(new URL('../src/index.css', import.meta.url), 'utf8');
   for (const token of ['#083480', '#000c42', '#00ccff', '#ffffff', '#000000', '#f4f5f7']) {
@@ -251,4 +284,48 @@ test('los recursos de marca de ETECSA están disponibles en claro y oscuro', asy
     assert.ok(bytes.length > 500, `${file} está vacío`);
     assert.equal(bytes.subarray(1, 4).toString('latin1'), 'PNG', `${file} no es PNG`);
   }
+});
+
+test('el contexto de Docker incluye los recursos de marca de ETECSA', async () => {
+  const ignore = await readFile(new URL('../.dockerignore', import.meta.url), 'utf8');
+  assert.match(ignore, /^!public\/brand\/\*\.png$/m);
+});
+
+test('el saludo depende de la hora del día', () => {
+  const at = (hour: number) => greetingFor(new Date(2026, 0, 1, hour, 0, 0));
+  assert.equal(at(8), 'Buenos días');
+  assert.equal(at(12), 'Buenas tardes');
+  assert.equal(at(19), 'Buenas tardes');
+  assert.equal(at(21), 'Buenas noches');
+});
+
+test('la pregunta de bienvenida no repite las últimas usadas', () => {
+  let seed = 0;
+  const random = () => {
+    seed = (seed + 0.37) % 1;
+    return seed;
+  };
+  const first = pickWelcomeQuestion({ random });
+  const second = pickWelcomeQuestion({ recent: [first], random });
+  assert.notEqual(second, first);
+});
+
+test('sin historial no se usan frases de continuidad', () => {
+  for (let i = 0; i < 40; i += 1) {
+    const question = pickWelcomeQuestion({ hasHistory: false, random: () => i / 40 });
+    assert.ok(!/última vez|pendiente|aquello|ayer/.test(question), question);
+  }
+});
+
+test('las frases recordadas se guardan por usuario y se limitan a tres', () => {
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  };
+  for (const question of ['a', 'b', 'c', 'd']) rememberQuestion('u1', question, storage);
+  assert.deepEqual(readRecentQuestions('u1', storage), ['b', 'c', 'd']);
+  assert.deepEqual(readRecentQuestions('u2', storage), []);
 });

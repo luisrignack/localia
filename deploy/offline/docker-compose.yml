@@ -1,0 +1,104 @@
+name: localia
+
+# Kit de despliegue sin Internet.
+# Las imágenes se construyen/descargan en una máquina conectada y se cargan
+# con `docker load` en la VM. En la VM no se ejecuta `docker build`.
+#
+#   cp localia.env.example localia.env
+#   ./scripts/generate-certs.sh ia.etecsa.cu 10.0.0.50
+#   SERVER_NAME=ia.etecsa.cu HTTPS_PORT_SUFFIX= docker compose up -d
+#
+# El paquete de prepare-bundle.sh ya crea el `.env` con esas claves. La app y
+# Ollama NO publican puertos al host: solo Nginx publica HTTP_PORT/HTTPS_PORT
+# (80/443 por defecto).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  localia:
+    image: ${LOCALIA_IMAGE:-localia:2.0.0}
+    container_name: localia
+    restart: unless-stopped
+    env_file:
+      - ./localia.env
+    volumes:
+      - localia-data:/data
+      # CA interna del directorio LDAP(S), si hace falta (ver localia.env).
+      - ./certs:/certs:ro
+    expose:
+      - "3000"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    stop_grace_period: 15s
+    logging: *default-logging
+    networks:
+      - localia
+
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.30.10}
+    container_name: localia-ollama
+    restart: unless-stopped
+    environment:
+      # Un solo modelo cargado y una generación a la vez para acotar la RAM.
+      OLLAMA_KEEP_ALIVE: "30m"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_NUM_PARALLEL: "1"
+    volumes:
+      - ollama-data:/root/.ollama
+    expose:
+      - "11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    logging: *default-logging
+    networks:
+      - localia
+
+  nginx:
+    image: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    container_name: localia-nginx
+    restart: unless-stopped
+    environment:
+      # La plantilla de Nginx usa estas variables. HTTPS_PORT_SUFFIX queda
+      # vacío con 443 y vale ":8443" (por ejemplo) con un puerto alternativo.
+      SERVER_NAME: ${SERVER_NAME:-localia.lan}
+      HTTPS_PORT_SUFFIX: ${HTTPS_PORT_SUFFIX:-}
+    ports:
+      # Se cambian desde bundle.conf/.env (prepare-bundle.sh --http-port/--https-port)
+      # o con HTTP_PORT/HTTPS_PORT en el entorno. Si el 443 ya está ocupado,
+      # publica por ejemplo 8443 y entra por https://nombre:8443.
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/localia.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./certs:/etc/nginx/certs:ro
+    depends_on:
+      localia:
+        condition: service_healthy
+    logging: *default-logging
+    networks:
+      - localia
+
+volumes:
+  localia-data:
+    name: localia-data
+  ollama-data:
+    name: ollama-data
+
+networks:
+  localia:
+    driver: bridge
