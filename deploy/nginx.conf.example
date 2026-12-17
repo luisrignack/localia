@@ -1,6 +1,18 @@
 # IA Local detrás de Nginx con TLS.
 # Sustituye localia.lan y las rutas de los certificados por los tuyos.
 
+# El token de /api/shared/<token> es una credencial bearer. Se sustituye en
+# el log de acceso para que no quede guardado en disco.
+map $request_uri $localia_log_uri {
+    ~^/api/shared/[^/?#]+  /api/shared/[redacted];
+    default                $request_uri;
+}
+
+log_format localia '$remote_addr - $remote_user [$time_local] '
+                   '"$request_method $localia_log_uri $server_protocol" '
+                   '$status $body_bytes_sent "$http_referer" '
+                   '"$http_user_agent"';
+
 upstream localia_app {
     server 127.0.0.1:3000;
     keepalive 16;
@@ -32,6 +44,8 @@ server {
     server_tokens off;
     # La app permite adjuntos de hasta 15 MB; se deja margen.
     client_max_body_size 20m;
+
+    access_log /var/log/nginx/localia.access.log localia;
 
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
     add_header X-Content-Type-Options "nosniff" always;

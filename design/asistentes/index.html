@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Asistentes · Ideas de ubicación para Localia</title>
+    <style>
+      :root {
+        --sand: #f8f0e4;
+        --paper: #fffdf9;
+        --line: #ead9c5;
+        --ink: #2c221b;
+        --soft: #6f5d50;
+        --faint: #9a8778;
+        --accent: #c8613b;
+        --accent-deep: #9c4324;
+        --amber: #e0a24e;
+        --font:
+          ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto,
+          'Helvetica Neue', Arial, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        background:
+          radial-gradient(900px 480px at 50% -12%, rgb(244 203 158 / 0.48), transparent 68%),
+          var(--sand);
+        color: var(--ink);
+        font-family: var(--font);
+        font-size: 14px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      .wrap {
+        width: min(1180px, calc(100% - 36px));
+        margin: 0 auto;
+      }
+      header.top {
+        padding: 46px 0 26px;
+      }
+      .brand-row {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #a15e33;
+      }
+      .brand-row img {
+        width: 22px;
+        height: 22px;
+        object-fit: contain;
+      }
+      h1 {
+        margin: 14px 0 12px;
+        max-width: 760px;
+        font-size: clamp(32px, 5vw, 54px);
+        line-height: 1.02;
+        letter-spacing: -0.045em;
+        font-weight: 650;
+      }
+      .lead {
+        max-width: 650px;
+        margin: 0;
+        color: var(--soft);
+        font-size: 15px;
+      }
+      .spec-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 18px;
+        margin-top: 24px;
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: rgb(255 253 249 / 0.72);
+        width: fit-content;
+        max-width: 100%;
+      }
+      .spec-tile {
+        display: grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        color: #fff8ef;
+        background: linear-gradient(145deg, #f2a55f, #c7572b);
+        border: 1px solid rgb(255 255 255 / 0.3);
+        box-shadow:
+          inset 0 1px 0 rgb(255 255 255 / 0.32),
+          0 8px 18px -10px #a33f1c;
+        flex: none;
+      }
+      .spec-tile svg {
+        width: 21px;
+        height: 21px;
+      }
+      .spec-text strong {
+        display: block;
+        font-size: 12.5px;
+        font-weight: 650;
+        letter-spacing: -0.005em;
+      }
+      .spec-text span {
+        display: block;
+        font-size: 11px;
+        color: var(--soft);
+      }
+      .swatches {
+        display: flex;
+        gap: 6px;
+        margin-left: 4px;
+      }
+      .swatches i {
+        width: 20px;
+        height: 20px;
+        display: block;
+        border-radius: 7px;
+        border: 1px solid rgb(120 70 35 / 0.14);
+      }
+      .spec-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 10.5px;
+        color: #97785f;
+        padding-left: 14px;
+        border-left: 1px solid var(--line);
+      }
+      .section-title {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin: 14px 0 14px;
+      }
+      .section-title h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 650;
+        letter-spacing: -0.015em;
+      }
+      .section-title span {
+        font-size: 11.5px;
+        color: var(--faint);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+        padding-bottom: 28px;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        border-radius: 22px;
+        border: 1px solid var(--line);
+        background: var(--paper);
+        overflow: hidden;
+        text-decoration: none;
+        box-shadow:
+          0 1px 2px rgb(96 52 24 / 0.05),
+          0 20px 40px -34px rgb(110 58 26 / 0.45);
+        transition:
+          transform 0.2s ease,
+          box-shadow 0.2s ease,
+          border-color 0.2s ease;
+      }
+      .card:hover {
+        transform: translateY(-3px);
+        border-color: #d9b696;
+        box-shadow: 0 24px 48px -32px rgb(110 58 26 / 0.55);
+      }
+      .thumb {
+        position: relative;
+        aspect-ratio: 16 / 10;
+        background: #fbf7f1;
+        overflow: hidden;
+        border-bottom: 1px solid var(--line);
+      }
+      .thumb iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1440px;
+        height: 900px;
+        border: 0;
+        transform-origin: 0 0;
+        pointer-events: none;
+        background: #fbf7f1;
+      }
+      .thumb::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(to top, rgb(47 33 25 / 0.12), transparent 35%);
+        pointer-events: none;
+      }
+      .num {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        z-index: 2;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: rgb(47 33 25 / 0.82);
+        color: #f7e5d2;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        backdrop-filter: blur(6px);
+      }
+      .body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 15px 16px 16px;
+        flex: 1;
+      }
+      .body h3 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      .body p {
+        margin: 0;
+        color: var(--soft);
+        font-size: 12.5px;
+        line-height: 1.5;
+      }
+      .tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 2px;
+      }
+      .tags span {
+        padding: 2px 8px;
+        border-radius: 999px;
+        border: 1px solid #efdcc7;
+        background: #fff7ed;
+        color: #8c5b38;
+        font-size: 10px;
+        font-weight: 500;
+      }
+      .card-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: auto;
+        padding-top: 10px;
+        border-top: 1px solid #f1e4d5;
+        font-size: 11.5px;
+        color: var(--faint);
+      }
+      .card-foot .go {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--accent-deep);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .card:hover .go {
+        text-decoration: underline;
+      }
+      .advice {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+        margin: 4px 0 34px;
+        padding: 20px;
+        border-radius: 24px;
+        border: 1px solid #ecd4bd;
+        background: linear-gradient(140deg, #fffaf3, #fbe8d5);
+      }
+      .advice h2 {
+        margin: 0 0 8px;
+        font-size: 15px;
+        font-weight: 650;
+        letter-spacing: -0.015em;
+      }
+      .advice p {
+        margin: 0 0 8px;
+        color: var(--soft);
+        font-size: 12.5px;
+      }
+      .advice p:last-child {
+        margin-bottom: 0;
+      }
+      .advice ul {
+        margin: 0;
+        padding-left: 18px;
+        color: var(--soft);
+        font-size: 12.5px;
+      }
+      .advice li {
+        margin: 4px 0;
+      }
+      .advice strong {
+        color: var(--ink);
+        font-weight: 650;
+      }
+      footer {
+        padding: 0 0 40px;
+        font-size: 11.5px;
+        color: var(--faint);
+      }
+      @media (max-width: 820px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .advice {
+          grid-template-columns: 1fr;
+        }
+        .spec-code {
+          border-left: 0;
+          padding-left: 0;
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand-row">
+          <img src="../../public/brand/etecsa-mark.png" alt="ETECSA" />
+          Localia · Exploración de interfaz
+        </div>
+        <h1>Ideas para ubicar a los asistentes</h1>
+        <p class="lead">
+          Siete propuestas para integrar asistentes reutilizables en Localia. Todas parten de la
+          misma pieza: un <strong>cuadrado de puntas redondeadas</strong> con un degradado cálido,
+          propio de cada rol, y una paleta de terracota, ámbar y crema que contrasta con el azul
+          corporativo sin competir con él.
+        </p>
+        <div class="spec-row">
+          <span class="spec-tile">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.75"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
+              <path d="M4 7.5 12 12l8-4.5" />
+              <path d="M12 12v9" />
+              <path d="m8 5.4 8 4.5" />
+            </svg>
+          </span>
+          <div class="spec-text">
+            <strong>Cuadrado de asistente</strong>
+            <span>42 × 42 px · radio 14 px · degradado cálido + brillo interior</span>
+          </div>
+          <div class="swatches" aria-label="Paleta cálida">
+            <i style="background: #c8613b" title="Terracota"></i>
+            <i style="background: #e0a24e" title="Ámbar"></i>
+            <i style="background: #f2c391" title="Melocotón"></i>
+            <i style="background: #fcebdc" title="Crema"></i>
+            <i style="background: #9c6036" title="Caramelo"></i>
+          </div>
+          <span class="spec-code">--w-accent #c8613b<br />border-radius 14px</span>
+        </div>
+      </header>
+
+      <div class="section-title">
+        <h2>Las siete propuestas</h2>
+        <span>Haz clic en una tarjeta para abrir la maqueta interactiva</span>
+      </div>
+
+      <div class="grid">
+        <a class="card" href="01-bandeja-lateral.html">
+          <div class="thumb">
+            <span class="num">Idea 01</span>
+            <iframe
+              src="01-bandeja-lateral.html"
+              title="Vista previa idea 01"
+              loading="lazy"
+              tabindex="-1"
+              aria-hidden="true"
+            ></iframe>
+          </div>
+          <div class="body">
+            <h3>Bandeja cálida en la barra lateral</h3>
+            <p>
+              Cuadrícula 2×2 de cuadrados redondeados bajo «Nuevo chat». Cada tarjeta muestra el
+              icono y el nombre del rol; el activo se marca con borde terracota y fondo crema.
+            </p>
+            <div class="tags">
+              <span>Barra lateral</span><span>Cuadrícula 2×2</span><span>Siempre visible</span>
+            </div>
+            <div class="card-foot">
+              <span>Ideal para: uso diario con 3–6 asistentes</span>
+              <span class="go">Abrir maqueta →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="02-riel-iconos.html">
+          <div class="thumb">
+            <span class="num">Idea 02</span>
+            <iframe
+              src="02-riel-iconos.html"
+              title="Vista previa idea 02"
+              loading="lazy"
+              tabindex="-1"
+              aria-hidden="true"
+            ></iframe>
+          </div>
+          <div class="body">
+            <h3>Riel vertical de iconos</h3>
+            <p>
+              Un riel estrecho en el borde izquierdo agrupa los asistentes como en Slack o Arc.
+              Tooltip con el nombre y el modelo, indicador de global y cambio de rol a un clic.
+            </p>
+            <div class="tags">
+              <span>Riel izquierdo</span><span>Solo iconos</span><span>Máximo espacio</span>
+            </div>
+            <div class="card-foot">
+              <span>Ideal para: equipos con muchos roles</span>
+              <span class="go">Abrir maqueta →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="03-bienvenida-tarjetas.html">
+          <div class="thumb">
+            <span class="num">Idea 03</span>
+            <iframe
+              src="03-bienvenida-tarjetas.html"
+              title="Vista previa idea 03"
+              loading="lazy"
+              tabindex="-1"
+              aria-hidden="true"
+            ></iframe>
+          </div>
+          <div class="body">
+            <h3>Bienvenida con tarjetas de asistente</h3>
+            <p>
+              La pantalla inicial se convierte en un lanzador: «¿Con quién quieres trabajar hoy?».
+              Tarjetas con descripción, modelo, temperatura y contexto para elegir con criterio.
+            </p>
+            <div class="tags">
+              <span>Pantalla de inicio</span><span>Tarjetas grandes</span
+              ><span>Descubrimiento</span>
+            </div>
+            <div class="card-foot">
+              <span>Ideal para: dar a conocer los asistentes</span>
+              <span class="go">Abrir maqueta →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="04-dock-flotante.html">
+          <div class="thumb">
+            <span class="num">Idea 04</span>
+            <iframe
+              src="04-dock-flotante.html"
+              title="Vista previa idea 04"
+              loading="lazy"
+              tabindex="-1"
+              aria-hidden="true"
+            ></iframe>
+          </div>
+          <div class="body">
+            <h3>Dock flotante sobre el compositor</h3>
+            <p>
+              Barra de cristal cálida suspendida entre la conversación y la caja de texto. Los
+              cuadrados redondeados quedan a mano con tooltip y un botón de gestión al final.
+            </p>
+            <div class="tags">
+              <span>Flotante</span><span>Junto al compositor</span><span>Cristal cálido</span>
+            </div>
+            <div class="card-foot">
+              <span>Ideal para: conversaciones largas</span>
+              <span class="go">Abrir maqueta →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="05-selector-cabecera.html">
+          <div class="thumb">
+            <span class="num">Idea 05</span>
+            <iframe
+              src="05-selector-cabecera.html"
+              title="Vista previa idea 05"
+              loading="lazy"
+              tabindex="-1"
+              aria-hidden="true"
+            ></iframe>
+          </div>
+          <div class="body">
+            <h3>Selector en cabecera + paleta de comandos</h3>
+            <p>
+              Un botón compacto con el cuadrado del asistente activo en la cabecera. Al pulsarlo se
+              abre una paleta centrada, con búsqueda, descripciones y atajo Ctrl/Cmd + K.
+            </p>
+            <div class="tags">
+              <span>Cabecera</span><span>Paleta / buscador</span><span>Escalable</span>
+            </div>
+            <div class="card-foot">
+              <span>Ideal para: muchos asistentes y usuarios avanzados</span>
+              <span class="go">Abrir maqueta →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="06-panel-derecho.html">
+          <div class="thumb">
+            <span class="num">Idea 06</span>
+            <iframe
+              src="06-panel-derecho.html"
+              title="Vista previa idea 06"
+              loading="lazy"
+              tabindex="-1"
+              aria-hidden="true"
+            ></iframe>
+          </div>
+          <div class="body">
+            <h3>Panel lateral derecho de asistentes</h3>
+            <p>
+              Un cajón cálido a la derecha con tarjetas descriptivas, buscador, estado «En uso» y un
+              acceso para crear asistentes. Se pliega desde la cabecera para recuperar espacio.
+            </p>
+            <div class="tags">
+              <span>Panel derecho</span><span>Tarjetas descriptivas</span><span>Plegable</span>
+            </div>
+            <div class="card-foot">
+              <span>Ideal para: explicar rol y ajustes antes de elegir</span>
+              <span class="go">Abrir maqueta →</span>
+            </div>
+          </div>
+        </a>
+
+        <a class="card" href="07-cinta-contextual.html">
+          <div class="thumb">
+            <span class="num">Idea 07</span>
+            <iframe
+              src="07-cinta-contextual.html"
+              title="Vista previa idea 07"
+              loading="lazy"
+              tabindex="-1"
+              aria-hidden="true"
+            ></iframe>
+          </div>
+          <div class="body">
+            <h3>Cinta contextual sobre el compositor</h3>
+            <p>
+              Chips horizontales con el cuadrado redondeado y el nombre del rol, dentro de una cinta
+              de degradado crema a melocotón justo encima de la caja de texto. En móvil se desplaza.
+            </p>
+            <div class="tags">
+              <span>Sobre el compositor</span><span>Chips con nombre</span
+              ><span>Scroll horizontal</span>
+            </div>
+            <div class="card-foot">
+              <span>Ideal para: cambiar de rol sin perder el hilo</span>
+              <span class="go">Abrir maqueta →</span>
+            </div>
+          </div>
+        </a>
+      </div>
+
+      <section class="advice">
+        <div>
+          <h2>Si hay que quedarse con una combinación</h2>
+          <p>
+            <strong>01 + 04</strong> cubren el 90 % de los casos: la bandeja lateral hace
+            descubrible la función desde el primer segundo y el dock acompaña las conversaciones
+            largas sin obligar a mirar la barra.
+          </p>
+          <p>
+            Si el catálogo crece por encima de seis u ocho asistentes, sustituir la cuadrícula por
+            la <strong>paleta de comandos (05)</strong> evita saturar la barra lateral.
+          </p>
+        </div>
+        <div>
+          <h2>Decisiones de diseño comunes</h2>
+          <ul>
+            <li>
+              <strong>Un solo sistema:</strong> cuadrado de 42 px con radio 14 px, degradado cálido
+              distinto por rol y sombra teñida del propio tono.
+            </li>
+            <li>
+              <strong>Chat general aparte:</strong> se distingue por un cuadrado claro con icono de
+              mensaje, no por color.
+            </li>
+            <li>
+              <strong>Estado activo inequívoco:</strong> borde terracota, fondo crema y un punto o
+              barra lateral; nunca solo color.
+            </li>
+            <li>
+              <strong>Siempre coherente:</strong> el icono activo se repite en cabecera, chip del
+              compositor y bienvenida.
+            </li>
+            <li>
+              <strong>Gestión cerca:</strong> el engranaje convive con los asistentes; el chip del
+              compositor indica el rol antes de enviar.
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <footer>
+        Maquetas estáticas de exploración · No modifican la aplicación ni la base de datos ·
+        Archivos en <code>design/asistentes/</code>.
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        const W = 1440;
+        const H = 900;
+        function fit() {
+          document.querySelectorAll('.thumb').forEach((thumb) => {
+            const frame = thumb.querySelector('iframe');
+            if (!frame) return;
+            const scale = thumb.clientWidth / W;
+            frame.style.transform = 'scale(' + scale + ')';
+          });
+        }
+        window.addEventListener('resize', fit);
+        document.querySelectorAll('iframe').forEach((frame) => frame.addEventListener('load', fit));
+        fit();
+      })();
+    </script>
+  </body>
+</html>

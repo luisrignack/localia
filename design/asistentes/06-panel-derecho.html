@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idea 06 · Panel lateral derecho de asistentes</title>
+    <link rel="stylesheet" href="assets/mock.css" />
+    <style>
+      /* Idea 06: cajón lateral derecho con tarjetas descriptivas de cada asistente. */
+      .panel-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 34px;
+        padding: 0 10px 0 4px;
+        border-radius: 12px;
+        border: 1px solid #ead6c0;
+        background: #fffaf3;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          background 0.16s ease,
+          border-color 0.16s ease;
+      }
+      .panel-toggle:hover {
+        background: #fff3e5;
+        border-color: #d9b696;
+      }
+      .panel-toggle .tile {
+        width: 26px;
+        height: 26px;
+        border-radius: 9px;
+      }
+      .panel-toggle .tile svg {
+        width: 14px;
+        height: 14px;
+      }
+      .panel-toggle .caret {
+        display: inline-flex;
+        color: var(--w-faint);
+      }
+      .panel-toggle .caret svg {
+        width: 12px;
+        height: 12px;
+      }
+
+      .studio {
+        width: 306px;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        background: linear-gradient(180deg, #fff8ef, #fbf1e5 70%);
+        border-left: 1px solid var(--w-line);
+        transition:
+          width 0.22s ease,
+          opacity 0.18s ease;
+      }
+      .studio.is-collapsed {
+        width: 0;
+        overflow: hidden;
+        opacity: 0;
+        border-left: 0;
+      }
+      .studio-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 14px 12px 8px 16px;
+      }
+      .studio-head h2 {
+        margin: 0 0 2px;
+        font-size: 13.5px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+      .studio-head p {
+        margin: 0;
+        font-size: 11px;
+        color: var(--w-soft);
+        line-height: 1.4;
+      }
+      .studio-head .icon-btn {
+        margin-left: auto;
+        flex: none;
+      }
+      .studio-tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 14px 10px;
+      }
+      .studio-search {
+        position: relative;
+        flex: 1;
+      }
+      .studio-search > span {
+        position: absolute;
+        left: 9px;
+        top: 50%;
+        transform: translateY(-50%);
+        display: inline-flex;
+        color: var(--w-faint);
+      }
+      .studio-search svg {
+        width: 13px;
+        height: 13px;
+      }
+      .studio-search input {
+        width: 100%;
+        height: 32px;
+        padding: 0 10px 0 28px;
+        border-radius: 11px;
+        border: 1px solid #ecd9c5;
+        background: #fffdf9;
+        font-size: 11.5px;
+        outline: none;
+        font-family: inherit;
+      }
+      .studio-search input::placeholder {
+        color: #a89584;
+      }
+      .studio-search input:focus {
+        border-color: #d7ae8b;
+        box-shadow: 0 0 0 3px rgb(200 97 59 / 0.09);
+      }
+      .studio-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 0 12px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .studio-item {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        width: 100%;
+        padding: 10px;
+        border-radius: 17px;
+        border: 1px solid #efdecc;
+        background: rgb(255 253 249 / 0.88);
+        text-align: left;
+        cursor: pointer;
+        transition:
+          transform 0.16s ease,
+          border-color 0.16s ease,
+          background 0.16s ease,
+          box-shadow 0.16s ease;
+      }
+      .studio-item:hover {
+        transform: translateX(-2px);
+        border-color: #ddb795;
+        background: #fffdf9;
+        box-shadow: 0 14px 26px -22px #874822;
+      }
+      .studio-item .tile {
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+      }
+      .studio-item .copy {
+        min-width: 0;
+        flex: 1;
+      }
+      .studio-item h3 {
+        margin: 0 0 1px;
+        font-size: 12.5px;
+        font-weight: 650;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .studio-item p {
+        margin: 0;
+        font-size: 10.5px;
+        line-height: 1.38;
+        color: var(--w-soft);
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+      .studio-item .go {
+        display: inline-flex;
+        color: #b79c83;
+        flex: none;
+        transition:
+          transform 0.15s ease,
+          color 0.15s ease;
+      }
+      .studio-item .go svg {
+        width: 14px;
+        height: 14px;
+      }
+      .studio-item:hover .go {
+        transform: translateX(2px);
+        color: #a15c33;
+      }
+      .studio-item.is-active {
+        border-color: #ce7a50;
+        background: linear-gradient(155deg, #fffaf3, #fbe6d2);
+        box-shadow:
+          0 16px 30px -24px #ae552b,
+          inset 0 0 0 1px rgb(206 122 80 / 0.16);
+      }
+      .studio-item.is-active::before {
+        content: '';
+        position: absolute;
+        left: -1px;
+        top: 20px;
+        bottom: 20px;
+        width: 3px;
+        border-radius: 0 4px 4px 0;
+        background: #c8613b;
+      }
+      .studio-item.is-active .go {
+        color: #b25a2f;
+        transform: translateX(2px);
+      }
+      .studio-item.is-active .tile {
+        transform: rotate(-2deg);
+      }
+      .studio-item.is-general {
+        padding: 9px 10px;
+        background: rgb(255 251 244 / 0.65);
+      }
+      .studio-item.is-general .tile {
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+      }
+      .studio-item.is-general h3 {
+        margin-bottom: 0;
+      }
+      .studio-item.is-general p {
+        -webkit-line-clamp: 1;
+      }
+      .studio-sep {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 4px 0;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: #a78c75;
+      }
+      .studio-sep::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: #ead8c4;
+      }
+      .studio-foot {
+        padding: 10px 12px 12px;
+        border-top: 1px solid #eedfce;
+      }
+      .studio-create {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        padding: 10px 11px;
+        border-radius: 16px;
+        border: 1.5px dashed #d8bea4;
+        background: rgb(255 250 243 / 0.65);
+        color: #8d5c3b;
+        text-align: left;
+        cursor: pointer;
+        transition:
+          background 0.16s ease,
+          border-color 0.16s ease;
+      }
+      .studio-create:hover {
+        background: #fff7ec;
+        border-color: #c79c77;
+      }
+      .studio-create .plus {
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        flex: none;
+        border-radius: 12px;
+        background: #f9e6d2;
+        color: #a9582f;
+      }
+      .studio-create .plus svg {
+        width: 16px;
+        height: 16px;
+      }
+      .studio-create strong {
+        display: block;
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .studio-create span small {
+        display: block;
+        font-size: 10.5px;
+        color: var(--w-soft);
+      }
+      .studio-note {
+        margin: 9px 2px 0;
+        font-size: 10px;
+        line-height: 1.4;
+        color: #9b8776;
+      }
+      .chat-inner {
+        width: min(100%, 660px);
+      }
+
+      @media (max-width: 1100px) {
+        .studio {
+          width: 276px;
+        }
+      }
+      @media (max-width: 900px) {
+        .studio {
+          position: fixed;
+          top: 42px;
+          right: 0;
+          bottom: 0;
+          z-index: 35;
+          width: 300px;
+          max-width: 86vw;
+          box-shadow: -24px 0 50px -30px rgb(65 33 12 / 0.55);
+        }
+        .studio.is-collapsed {
+          width: 0;
+        }
+        .main {
+          width: 100%;
+        }
+      }
+      @media (max-width: 720px) {
+        .studio {
+          top: 42px;
+          bottom: 0;
+        }
+        .sidebar {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body class="mock-body">
+    <div class="demo-strip">
+      <a class="demo-back" href="index.html">← Todas las ideas</a>
+      <span class="demo-num">Idea 06</span>
+      <strong>Panel lateral derecho de asistentes</strong>
+      <span class="demo-note"
+        >Cajón cálido con tarjetas descriptivas, buscador y resaltado del rol activo; se abre y
+        cierra desde la cabecera</span
+      >
+      <span class="demo-spacer"></span>
+      <span class="demo-palette" aria-hidden="true">
+        <i style="background: #c8613b"></i><i style="background: #e0a24e"></i
+        ><i style="background: #f2c391"></i><i style="background: #fcebdc"></i>
+      </span>
+    </div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="../../public/brand/etecsa-mark.png" alt="ETECSA" />
+          <div>
+            <span class="brand-title">IA Local</span>
+            <span class="brand-sub">ETECSA</span>
+          </div>
+        </div>
+        <div class="side-pad">
+          <button class="new-chat" type="button" data-action="new-chat">
+            <span data-icon="plus"></span> Nuevo chat
+          </button>
+        </div>
+        <div class="side-pad" style="padding-bottom: 2px">
+          <div class="side-search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Buscar conversaciones"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+        <nav class="history" aria-label="Historial de conversaciones">
+          <div class="hist-title">Hoy</div>
+          <button class="hist-item is-active" type="button">
+            <span class="mini-tile tile tone-k8s xs"><span data-icon="boxes"></span></span>
+            <span>Diagnóstico de pod en CrashLoopBackOff</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-tf xs"><span data-icon="layers"></span></span>
+            <span>Módulo de red en Terraform</span>
+          </button>
+          <div class="hist-title">Ayer</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Resumen del despliegue</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-obs xs"><span data-icon="activity"></span></span>
+            <span>Alerta de latencia en pagos</span>
+          </button>
+        </nav>
+        <div class="side-foot">
+          <span class="avatar">LA</span>
+          <span style="flex: 1">ladmin</span>
+          <span class="badge-global">Admin</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button
+            class="panel-toggle"
+            type="button"
+            data-toggle-panel
+            aria-controls="studioPanel"
+            aria-expanded="true"
+          >
+            <span class="tile sm tone-k8s" data-active-tone
+              ><span data-icon="boxes" data-active-icon></span
+            ></span>
+            <span data-active-name>Experto en Kubernetes</span>
+            <span class="caret" data-icon="chevron"></span>
+          </button>
+          <span class="topbar-sub" style="margin-left: auto">Hoy · 17:55</span>
+          <span class="model-pill"><span class="status-dot"></span> gemma4:e2b-it-qat</span>
+        </header>
+
+        <div class="chat-scroll">
+          <div class="chat-inner">
+            <div class="msg user">
+              <div class="bubble">¿Cómo diagnostico un pod en CrashLoopBackOff?</div>
+            </div>
+            <div class="msg assistant">
+              <span class="tile sm tone-k8s msg-tile" data-active-tone
+                ><span data-icon="boxes" data-active-icon></span
+              ></span>
+              <div class="bubble">
+                <p>
+                  Empieza en <strong>solo lectura</strong> para separar el fallo de la aplicación
+                  del de configuración:
+                </p>
+                <div class="codeblock">
+                  kubectl get pods -n pagos kubectl describe pod api-7d9f -n pagos kubectl logs
+                  api-7d9f -n pagos --previous
+                </div>
+                <p>
+                  Si compartes la salida de <span class="inline-code">describe</span>, te ayudo a
+                  acotar la causa.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap" style="padding-left: 16px; padding-right: 16px">
+          <div class="composer-box">
+            <div class="composer">
+              <textarea
+                rows="1"
+                data-composer
+                data-active-placeholder
+                placeholder="Pregunta a Experto en Kubernetes…"
+                aria-label="Mensaje"
+              ></textarea>
+              <button class="send-btn" type="button" aria-label="Enviar" data-action="send">
+                <span data-icon="send"></span>
+              </button>
+            </div>
+            <p class="footnote">
+              Maqueta estática · El panel se pliega para dar más espacio al chat.
+            </p>
+          </div>
+        </div>
+      </main>
+
+      <aside class="studio" id="studioPanel" aria-label="Panel de asistentes">
+        <div class="studio-head">
+          <div>
+            <h2>Asistentes</h2>
+            <p>Elige un rol para tu próxima conversación.</p>
+          </div>
+          <button
+            class="icon-btn"
+            type="button"
+            data-close-panel
+            aria-label="Cerrar panel de asistentes"
+            title="Cerrar panel"
+          >
+            <span data-icon="close"></span>
+          </button>
+        </div>
+
+        <div class="studio-tools">
+          <div class="studio-search">
+            <span data-icon="search"></span>
+            <input type="search" placeholder="Filtrar asistentes" aria-label="Filtrar asistentes" />
+          </div>
+          <button
+            class="icon-btn"
+            type="button"
+            data-action="manage"
+            title="Gestionar asistentes"
+            aria-label="Gestionar asistentes"
+          >
+            <span data-icon="settings"></span>
+          </button>
+        </div>
+
+        <div class="studio-list">
+          <button
+            class="studio-item is-general js-assistant"
+            type="button"
+            data-assistant="general"
+            aria-pressed="false"
+          >
+            <span class="tile tone-general"><span data-icon="message"></span></span>
+            <span class="copy">
+              <h3>Chat general</h3>
+              <p>Preguntas libres, sin rol ni instrucciones predefinidas.</p>
+            </span>
+            <span class="go" data-icon="arrow"></span>
+          </button>
+
+          <div class="studio-sep">Roles disponibles</div>
+
+          <button
+            class="studio-item is-active js-assistant"
+            type="button"
+            data-assistant="k8s"
+            aria-pressed="true"
+          >
+            <span class="tile tone-k8s"><span data-icon="boxes"></span></span>
+            <span class="copy">
+              <h3>Experto en Kubernetes <span class="badge-global">Global</span></h3>
+              <p>
+                Diagnóstico SRE con comandos de solo lectura, YAML completos y avisos de riesgo.
+              </p>
+            </span>
+            <span class="go" data-icon="arrow"></span>
+          </button>
+
+          <button
+            class="studio-item js-assistant"
+            type="button"
+            data-assistant="tf"
+            aria-pressed="false"
+          >
+            <span class="tile tone-tf"><span data-icon="layers"></span></span>
+            <span class="copy">
+              <h3>Terraform / IaC</h3>
+              <p>Módulos, estado y planes revisados antes de aplicar cambios.</p>
+            </span>
+            <span class="go" data-icon="arrow"></span>
+          </button>
+
+          <button
+            class="studio-item js-assistant"
+            type="button"
+            data-assistant="docker"
+            aria-pressed="false"
+          >
+            <span class="tile tone-docker"><span data-icon="container"></span></span>
+            <span class="copy">
+              <h3>Docker &amp; Compose</h3>
+              <p>Dockerfiles mínimos, redes, volúmenes y diagnóstico por capas.</p>
+            </span>
+            <span class="go" data-icon="arrow"></span>
+          </button>
+
+          <button
+            class="studio-item js-assistant"
+            type="button"
+            data-assistant="cicd"
+            aria-pressed="false"
+          >
+            <span class="tile tone-cicd"><span data-icon="branch"></span></span>
+            <span class="copy">
+              <h3>CI/CD &amp; Git</h3>
+              <p>Pipelines, releases y estrategia de ramas.</p>
+            </span>
+            <span class="go" data-icon="arrow"></span>
+          </button>
+
+          <button
+            class="studio-item js-assistant"
+            type="button"
+            data-assistant="obs"
+            aria-pressed="false"
+          >
+            <span class="tile tone-obs"><span data-icon="activity"></span></span>
+            <span class="copy">
+              <h3>Observabilidad</h3>
+              <p>PromQL, alertas accionables y trazas correlacionadas.</p>
+            </span>
+            <span class="go" data-icon="arrow"></span>
+          </button>
+
+          <button
+            class="studio-item js-assistant"
+            type="button"
+            data-assistant="arch"
+            aria-pressed="false"
+          >
+            <span class="tile tone-arch"><span data-icon="code"></span></span>
+            <span class="copy">
+              <h3>Arquitecto de software</h3>
+              <p>Diseño, trade-offs y revisión de código con criterio.</p>
+            </span>
+            <span class="go" data-icon="arrow"></span>
+          </button>
+        </div>
+
+        <div class="studio-foot">
+          <button class="studio-create" type="button" data-action="manage">
+            <span class="plus"><span data-icon="plus"></span></span>
+            <span>
+              <strong>Crear un asistente</strong>
+              <small>Plantilla propia con su rol y ajustes</small>
+            </span>
+          </button>
+          <p class="studio-note">
+            Los globales solo los edita un administrador. Tus asistentes privados solo los ves tú.
+          </p>
+        </div>
+      </aside>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/mock.js"></script>
+    <script>
+      (function () {
+        const panel = document.getElementById('studioPanel');
+        const toggle = document.querySelector('[data-toggle-panel]');
+        const close = document.querySelector('[data-close-panel]');
+        const setOpen = (open) => {
+          panel.classList.toggle('is-collapsed', !open);
+          toggle.setAttribute('aria-expanded', String(open));
+        };
+        toggle.addEventListener('click', () => setOpen(panel.classList.contains('is-collapsed')));
+        close.addEventListener('click', () => setOpen(false));
+      })();
+    </script>
+  </body>
+</html>

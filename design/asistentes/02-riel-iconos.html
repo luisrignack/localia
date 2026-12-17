@@ -1,0 +1,502 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idea 02 · Riel vertical de iconos</title>
+    <link rel="stylesheet" href="assets/mock.css" />
+    <style>
+      /* Idea 02: riel de cuadrados redondeados en el borde izquierdo. */
+      .rail {
+        width: 78px;
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 8px;
+        background: #f2e6d6;
+        border-right: 1px solid var(--w-line);
+        position: relative;
+        z-index: 5;
+      }
+      .rail-logo {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-bottom: 2px;
+        border-radius: 15px;
+        border: 1px solid var(--w-line);
+        background: #fffaf3;
+        box-shadow: 0 8px 16px -14px #8d4a24;
+      }
+      .rail-logo img {
+        width: 25px;
+        height: 25px;
+        object-fit: contain;
+      }
+      .rail-divider {
+        width: 26px;
+        height: 1px;
+        margin: 3px 0;
+        background: #dfcdb8;
+      }
+      .rail-label {
+        font-size: 8.5px;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: #a58c78;
+        margin: 4px 0 2px;
+      }
+      .rail-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 56px;
+        height: 56px;
+        padding: 0;
+        border: 0;
+        border-radius: 18px;
+        background: transparent;
+        cursor: pointer;
+        transition:
+          background 0.16s ease,
+          transform 0.16s ease;
+      }
+      .rail-btn:hover {
+        background: rgb(255 250 243 / 0.8);
+        transform: translateY(-1px);
+      }
+      .rail-btn .tile {
+        width: 44px;
+        height: 44px;
+        border-radius: 15px;
+      }
+      .rail-btn .tile svg {
+        width: 21px;
+        height: 21px;
+      }
+      .rail-btn.is-active {
+        background: #fffaf3;
+        box-shadow:
+          inset 0 0 0 1px #e8d3bc,
+          0 12px 22px -18px #8d4a24;
+      }
+      .rail-btn.is-active::before {
+        content: '';
+        position: absolute;
+        left: -8px;
+        top: 50%;
+        width: 3px;
+        height: 24px;
+        border-radius: 0 4px 4px 0;
+        background: #c8613b;
+        transform: translateY(-50%);
+      }
+      .rail-btn.is-active .tile {
+        transform: rotate(-2deg);
+      }
+      .rail-dot {
+        position: absolute;
+        top: 9px;
+        right: 9px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #e0a24e;
+        border: 1.5px solid #f2e6d6;
+      }
+      .tip {
+        position: absolute;
+        left: calc(100% + 10px);
+        top: 50%;
+        transform: translate(-4px, -50%);
+        padding: 7px 11px;
+        border-radius: 11px;
+        background: #2f2119;
+        color: #fff5e8;
+        font-size: 11.5px;
+        font-weight: 500;
+        white-space: nowrap;
+        box-shadow: 0 12px 26px -14px rgb(0 0 0 / 0.5);
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.16s ease,
+          transform 0.16s ease;
+        z-index: 20;
+      }
+      .tip small {
+        display: block;
+        margin-top: 1px;
+        font-size: 10px;
+        color: #c9b5a3;
+        font-weight: 400;
+      }
+      .rail-btn:hover .tip,
+      .rail-btn:focus-visible .tip {
+        opacity: 1;
+        transform: translate(0, -50%);
+      }
+      .rail-spacer {
+        flex: 1;
+      }
+      .rail-add {
+        display: grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        border: 1.5px dashed #d5bda5;
+        background: transparent;
+        color: #9a7255;
+        cursor: pointer;
+        transition:
+          background 0.16s ease,
+          border-color 0.16s ease,
+          color 0.16s ease;
+      }
+      .rail-add:hover {
+        background: #fffaf3;
+        border-color: #c79b78;
+        color: #7b4423;
+      }
+      .rail-add svg {
+        width: 17px;
+        height: 17px;
+      }
+      .rail-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 12px;
+        display: grid;
+        place-items: center;
+        background: #e6cfb8;
+        color: #74462b;
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .sidebar.narrow {
+        width: 236px;
+      }
+      .active-top {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 34px;
+        padding: 0 10px 0 4px;
+        border-radius: 12px;
+        border: 1px solid #ecd7c1;
+        background: #fffaf3;
+        font-size: 12.5px;
+        font-weight: 600;
+        min-width: 0;
+        max-width: 280px;
+      }
+      .active-top span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .active-top .tile {
+        width: 26px;
+        height: 26px;
+        border-radius: 9px;
+      }
+      .active-top .tile svg {
+        width: 14px;
+        height: 14px;
+      }
+      .active-top .caret {
+        color: var(--w-faint);
+        display: inline-flex;
+      }
+
+      .msg.assistant .bubble ul {
+        margin: 8px 0 9px;
+        padding-left: 18px;
+      }
+      .msg.assistant .bubble li {
+        margin: 4px 0;
+      }
+      .msg.assistant .bubble strong {
+        font-weight: 650;
+      }
+
+      @media (max-width: 720px) {
+        .rail {
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          width: auto;
+          height: 66px;
+          flex-direction: row;
+          justify-content: flex-start;
+          gap: 6px;
+          padding: 0 10px;
+          border-right: 0;
+          border-top: 1px solid var(--w-line);
+          box-shadow: 0 -10px 24px -18px #6b3b1d;
+          overflow-x: auto;
+        }
+        .rail-logo,
+        .rail-divider,
+        .rail-label,
+        .rail-spacer,
+        .rail-add,
+        .rail-avatar {
+          display: none;
+        }
+        .rail-btn {
+          width: 48px;
+          height: 48px;
+          flex: none;
+        }
+        .rail-btn .tile {
+          width: 40px;
+          height: 40px;
+          border-radius: 14px;
+        }
+        .rail-btn.is-active::before {
+          display: none;
+        }
+        .tip {
+          display: none;
+        }
+        .main {
+          padding-bottom: 66px;
+        }
+      }
+    </style>
+  </head>
+  <body class="mock-body">
+    <div class="demo-strip">
+      <a class="demo-back" href="index.html">← Todas las ideas</a>
+      <span class="demo-num">Idea 02</span>
+      <strong>Riel vertical de iconos</strong>
+      <span class="demo-note"
+        >Los cuadrados redondeados viven en un riel fijo, con tooltip y cambio de rol a un
+        clic</span
+      >
+      <span class="demo-spacer"></span>
+      <span class="demo-palette" aria-hidden="true">
+        <i style="background: #c8613b"></i><i style="background: #e0a24e"></i
+        ><i style="background: #f2c391"></i><i style="background: #fcebdc"></i>
+      </span>
+    </div>
+
+    <div class="app">
+      <aside class="rail" aria-label="Asistentes">
+        <span class="rail-logo"><img src="../../public/brand/etecsa-mark.png" alt="ETECSA" /></span>
+        <span class="rail-divider" aria-hidden="true"></span>
+
+        <button
+          class="rail-btn js-assistant"
+          type="button"
+          data-assistant="general"
+          aria-pressed="false"
+          aria-label="Chat general"
+        >
+          <span class="tile tone-general"><span data-icon="message"></span></span>
+          <span class="tip">Chat general<small>Sin rol predefinido</small></span>
+        </button>
+
+        <span class="rail-label">Roles</span>
+
+        <button
+          class="rail-btn js-assistant is-active"
+          type="button"
+          data-assistant="k8s"
+          aria-pressed="true"
+          aria-label="Experto en Kubernetes"
+        >
+          <span class="tile tone-k8s"><span data-icon="boxes"></span></span>
+          <span class="rail-dot" title="Global"></span>
+          <span class="tip">Experto en Kubernetes<small>Global · SRE · temp 0.2</small></span>
+        </button>
+
+        <button
+          class="rail-btn js-assistant"
+          type="button"
+          data-assistant="tf"
+          aria-pressed="false"
+          aria-label="Terraform / IaC"
+        >
+          <span class="tile tone-tf"><span data-icon="layers"></span></span>
+          <span class="tip">Terraform / IaC<small>Infraestructura como código</small></span>
+        </button>
+
+        <button
+          class="rail-btn js-assistant"
+          type="button"
+          data-assistant="docker"
+          aria-pressed="false"
+          aria-label="Docker & Compose"
+        >
+          <span class="tile tone-docker"><span data-icon="container"></span></span>
+          <span class="tip">Docker &amp; Compose<small>Contenedores e imágenes</small></span>
+        </button>
+
+        <button
+          class="rail-btn js-assistant"
+          type="button"
+          data-assistant="cicd"
+          aria-pressed="false"
+          aria-label="CI/CD & Git"
+        >
+          <span class="tile tone-cicd"><span data-icon="branch"></span></span>
+          <span class="tip">CI/CD &amp; Git<small>Pipelines y releases</small></span>
+        </button>
+
+        <button
+          class="rail-btn js-assistant"
+          type="button"
+          data-assistant="obs"
+          aria-pressed="false"
+          aria-label="Observabilidad"
+        >
+          <span class="tile tone-obs"><span data-icon="activity"></span></span>
+          <span class="tip">Observabilidad<small>Métricas, logs y trazas</small></span>
+        </button>
+
+        <span class="rail-spacer"></span>
+        <button
+          class="rail-add"
+          type="button"
+          aria-label="Gestionar asistentes"
+          title="Gestionar asistentes"
+          data-action="manage"
+        >
+          <span data-icon="plus"></span>
+        </button>
+        <span class="rail-avatar" title="ladmin">LA</span>
+      </aside>
+
+      <aside class="sidebar narrow">
+        <div class="side-pad" style="padding-top: 14px">
+          <button class="new-chat" type="button" data-action="new-chat">
+            <span data-icon="plus"></span> Nuevo chat
+          </button>
+        </div>
+        <div class="side-pad" style="padding-bottom: 2px">
+          <div class="side-search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Buscar conversaciones"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+        <nav class="history" aria-label="Historial de conversaciones">
+          <div class="hist-title">Hoy</div>
+          <button class="hist-item is-active" type="button">
+            <span class="mini-tile tile tone-k8s xs"><span data-icon="boxes"></span></span>
+            <span>Diagnóstico de pod en CrashLoopBackOff</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-tf xs"><span data-icon="layers"></span></span>
+            <span>Módulo de red en Terraform</span>
+          </button>
+          <div class="hist-title">Ayer</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Resumen del despliegue</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-docker xs"><span data-icon="container"></span></span>
+            <span>Dockerfile multi-stage</span>
+          </button>
+        </nav>
+        <div class="side-foot">
+          <span class="avatar">LA</span>
+          <span style="flex: 1">ladmin</span>
+          <span class="badge-global">Admin</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <span class="active-top">
+            <span class="tile tone-k8s" data-active-tone
+              ><span data-icon="boxes" data-active-icon></span
+            ></span>
+            <span data-active-name>Experto en Kubernetes</span>
+            <span class="caret" data-icon="chevron"></span>
+          </span>
+          <span class="topbar-sub" style="margin-left: auto">Hoy · 17:55</span>
+          <span class="model-pill"><span class="status-dot"></span> gemma4:e2b-it-qat</span>
+        </header>
+
+        <div class="chat-scroll">
+          <div class="chat-inner">
+            <div class="msg user">
+              <div class="bubble">¿Cómo diagnostico un pod en CrashLoopBackOff?</div>
+            </div>
+
+            <div class="msg assistant">
+              <span class="tile tone-k8s sm msg-tile" data-active-tone
+                ><span data-icon="boxes" data-active-icon></span
+              ></span>
+              <div class="bubble">
+                <p>
+                  Empieza en <strong>solo lectura</strong> para separar el fallo de la aplicación
+                  del fallo de configuración:
+                </p>
+                <div class="codeblock">
+                  kubectl get pods -n pagos kubectl describe pod api-7d9f -n pagos kubectl logs
+                  api-7d9f -n pagos --previous
+                </div>
+                <p>Qué mirar en cada uno:</p>
+                <ul>
+                  <li>
+                    <strong>describe</strong>: <span class="inline-code">Events</span>, código de
+                    salida y último estado del contenedor.
+                  </li>
+                  <li>
+                    <strong>logs --previous</strong>: el error que provocó el reinicio del proceso.
+                  </li>
+                  <li>
+                    <strong>get pods</strong>: si los reinicios son continuos o hay un
+                    <span class="inline-code">OOMKilled</span>.
+                  </li>
+                </ul>
+                <p>
+                  Si compartes la salida de <span class="inline-code">describe</span>, te ayudo a
+                  acotar la causa.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <div class="composer">
+              <textarea
+                rows="1"
+                data-composer
+                data-active-placeholder
+                placeholder="Pregunta a Experto en Kubernetes…"
+                aria-label="Mensaje"
+              ></textarea>
+              <button class="send-btn" type="button" aria-label="Enviar" data-action="send">
+                <span data-icon="send"></span>
+              </button>
+            </div>
+            <p class="footnote">
+              Maqueta estática · El riel muestra la etiqueta del asistente al pasar el puntero.
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/mock.js"></script>
+  </body>
+</html>

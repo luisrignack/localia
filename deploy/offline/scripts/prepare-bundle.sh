@@ -25,12 +25,13 @@ cd "$ROOT"
 VERSION="${VERSION:-$(node -p "require('./package.json').version" 2>/dev/null || echo 2.0.0)}"
 DOMAIN="${DOMAIN:-localia.lan}"
 OUT="${OUT:-$ROOT/deploy/offline/bundle}"
-NGINX_IMAGE="${NGINX_IMAGE:-nginx:1.27-alpine}"
-OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.30.10}"
+NGINX_IMAGE="${NGINX_IMAGE:-nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10}"
+OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.30.10@sha256:bfc9c6d53cc6989aa5131a6fde6b162b2802d4d337657f3253b5f69579bddeee}"
 MODELS_VOLUME="${MODELS_VOLUME:-}"
 HTTP_PORT="${HTTP_PORT:-80}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 FORCE=0
+KEEP_MODELS=0
 IPS=()
 MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat gemma4:12b-it-qat)
 
@@ -44,6 +45,7 @@ Opciones:
   --version X.Y.Z    Etiqueta de la imagen de la app (defecto: package.json)
   --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto e4b, e2b y 12b)
   --models-volume V  Reutiliza un volumen Docker de Ollama ya descargado
+  --keep-models      Reutiliza $OUT/ollama-models.tar si ya existe (no vuelve a exportar)
   --http-port N      Puerto HTTP publicado en la VM (defecto: 80)
   --https-port N     Puerto HTTPS publicado en la VM (defecto: 443; usa 8443 si está ocupado)
   --output DIR       Directorio del paquete (defecto: deploy/offline/bundle)
@@ -62,6 +64,7 @@ while [[ $# -gt 0 ]]; do
     --version) VERSION="$2"; shift 2 ;;
     --model) if [[ ${#MODELS[@]} -eq 3 && "${MODELS[0]}" == "gemma4:e4b-it-qat" && "${MODELS[1]}" == "gemma4:e2b-it-qat" && "${MODELS[2]}" == "gemma4:12b-it-qat" ]]; then MODELS=(); fi; MODELS+=("$2"); shift 2 ;;
     --models-volume) MODELS_VOLUME="$2"; shift 2 ;;
+    --keep-models) KEEP_MODELS=1; shift ;;
     --http-port) HTTP_PORT="$2"; shift 2 ;;
     --https-port) HTTPS_PORT="$2"; shift 2 ;;
     --output) OUT="$2"; shift 2 ;;
@@ -103,10 +106,15 @@ fi
 mkdir -p "$OUT/nginx" "$OUT/scripts" "$OUT/certs" "$OUT/native"
 chmod 700 "$OUT/certs"
 
+# Sin reutilizar modelos hay que tener a la vez el volumen temporal de Ollama
+# (~17,5 GB) y el tar final (~17,5 GB), más imágenes y build. Con
+# --keep-models solo se reescriben imágenes, datos y configuración.
+NEED_GB=40
+[[ "$KEEP_MODELS" -eq 1 ]] && NEED_GB=5
 AVAIL_KB=$(df -Pk "$OUT" | awk 'NR==2 {print $4}')
-if [[ -n "$AVAIL_KB" && "$AVAIL_KB" -lt 15728640 ]]; then
+if [[ -n "$AVAIL_KB" && "$AVAIL_KB" -lt $((NEED_GB * 1024 * 1024)) ]]; then
   echo "Aviso: quedan $((AVAIL_KB / 1024 / 1024)) GB libres en $OUT;"
-  echo "        el paquete completo (imágenes + modelos + datos) necesita unos 15 GB."
+  echo "        se recomiendan unos $NEED_GB GB (paquete final ~18,6 GB)."
 fi
 
 echo
@@ -150,22 +158,28 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ -n "$MODELS_VOLUME" ]]; then
-  SOURCE_VOLUME="$MODELS_VOLUME"
-  echo "    Reutilizando el volumen $SOURCE_VOLUME"
+if [[ "$KEEP_MODELS" -eq 1 ]]; then
+  [[ -s "$OUT/ollama-models.tar" ]] \
+    || die "--keep-models requiere que exista $OUT/ollama-models.tar"
+  echo "    Reutilizando $OUT/ollama-models.tar (no se vuelve a exportar)"
 else
-  docker volume create "$EXPORT_VOLUME" >/dev/null
-  CREATED_VOLUME=1
-  for model in "${MODELS[@]}"; do
-    echo "    Descargando $model..."
-    docker run --rm -v "$EXPORT_VOLUME:/root/.ollama" "$OLLAMA_IMAGE" pull "$model"
-  done
-  SOURCE_VOLUME="$EXPORT_VOLUME"
-fi
+  if [[ -n "$MODELS_VOLUME" ]]; then
+    SOURCE_VOLUME="$MODELS_VOLUME"
+    echo "    Reutilizando el volumen $SOURCE_VOLUME"
+  else
+    docker volume create "$EXPORT_VOLUME" >/dev/null
+    CREATED_VOLUME=1
+    for model in "${MODELS[@]}"; do
+      echo "    Descargando $model..."
+      docker run --rm -v "$EXPORT_VOLUME:/root/.ollama" "$OLLAMA_IMAGE" pull "$model"
+    done
+    SOURCE_VOLUME="$EXPORT_VOLUME"
+  fi
 
-docker run --rm --entrypoint sh \
-  -v "$SOURCE_VOLUME:/models:ro" -v "$OUT:/backup" "$OLLAMA_IMAGE" \
-  -c 'tar -C /models -cf /backup/ollama-models.tar models'
+  docker run --rm --entrypoint sh \
+    -v "$SOURCE_VOLUME:/models:ro" -v "$OUT:/backup" "$OLLAMA_IMAGE" \
+    -c 'tar -C /models -cf /backup/ollama-models.tar models'
+fi
 
 echo
 echo "==> 5/7 Copiando los datos (copia consistente de SQLite)"
@@ -179,6 +193,39 @@ db.exec(`VACUUM INTO '${dest}'`);
 db.close();
 NODE
   echo "    Base de datos copiada con VACUUM INTO (sin detener la instancia actual)"
+
+  # El paquete no debe arrastrar cookies ni enlaces públicos de la máquina de
+  # desarrollo: se limpian solo en la copia, nunca en la base original.
+  DEST_DB="$TMP_DATA/localia.db" node --input-type=commonjs <<'NODE'
+const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync(process.env.DEST_DB);
+const tables = new Set(
+  db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
+);
+let sessions = 0;
+let shares = 0;
+if (tables.has('sessions')) {
+  sessions = Number(db.prepare('DELETE FROM sessions').run().changes);
+}
+if (tables.has('conversations')) {
+  const columns = new Set(
+    db.prepare('PRAGMA table_info(conversations)').all().map((row) => row.name)
+  );
+  if (columns.has('share_token_hash')) {
+    shares = Number(
+      db
+        .prepare(
+          `UPDATE conversations
+              SET share_token_hash = NULL, share_token = NULL, share_expires_at = NULL
+            WHERE share_token_hash IS NOT NULL`
+        )
+        .run().changes
+    );
+  }
+}
+db.close();
+console.log(`    Sesiones eliminadas: ${sessions} · enlaces públicos revocados: ${shares}`);
+NODE
 else
   echo "    Aviso: no existe data/localia.db; se enviará un paquete de datos vacío"
 fi
@@ -197,21 +244,44 @@ CERT_DIR="$ROOT/deploy/offline/certs" "$SCRIPT_DIR/generate-certs.sh" "${CERT_AR
 cp "$ROOT/deploy/offline/certs/ca.crt" "$ROOT/deploy/offline/certs/tls.crt" \
    "$ROOT/deploy/offline/certs/tls.key" "$OUT/certs/"
 
+# CA del directorio LDAP(S). Node no usa el almacén de certificados de la VM:
+# la cadena (CA-ETECSA + raíz cubana) debe viajar en el paquete y montarse en
+# el contenedor. Se admiten las dos ubicaciones habituales.
+for src in "$ROOT/deploy/offline/certs/ldap-ca.crt" "$ROOT/certs/ldap-ca.crt"; do
+  if [[ -f "$src" ]]; then
+    cp "$src" "$OUT/certs/ldap-ca.crt"
+    chmod 644 "$OUT/certs/ldap-ca.crt"
+    echo "    CA del LDAP incluida: $src"
+    break
+  fi
+done
+
 cp "$ROOT/deploy/offline/docker-compose.yml" "$OUT/"
 # Si hay una configuración preparada (LDAP, Ollama, etc.) se envía esa; si no,
 # la plantilla. localia.env queda fuera de SHA256SUMS por ser editable.
+# La plantilla siempre va al paquete: install.sh la usa si falta localia.env.
+cp "$ROOT/deploy/offline/localia.env.example" "$OUT/"
 if [[ -f "$ROOT/deploy/offline/localia.env" ]]; then
   cp "$ROOT/deploy/offline/localia.env" "$OUT/"
-else
-  cp "$ROOT/deploy/offline/localia.env.example" "$OUT/"
 fi
 cp "$ROOT/deploy/offline/nginx/localia.conf.template" "$OUT/nginx/"
 cp "$ROOT/deploy/offline/scripts/generate-certs.sh" "$OUT/scripts/"
+cp "$ROOT/deploy/offline/scripts/docker-hosts.sh" "$OUT/scripts/"
+cp "$ROOT/deploy/offline/scripts/setup-encrypted-data.sh" "$OUT/scripts/"
+cp "$ROOT/deploy/offline/scripts/backup-encrypted.sh" "$OUT/scripts/"
+cp "$ROOT/deploy/offline/scripts/restore-encrypted.sh" "$OUT/scripts/"
 cp "$ROOT/deploy/offline/install.sh" "$OUT/"
 # Opción nativa sin Docker: unidad systemd y Nginx del sistema.
 cp "$ROOT/deploy/localia.service" "$ROOT/deploy/nginx.conf.example" "$OUT/native/"
 cp "$ROOT/deploy/offline/README.md" "$OUT/LEEME.md"
-chmod +x "$OUT/install.sh" "$OUT/scripts/generate-certs.sh"
+if [[ -f "$ROOT/deploy/offline/MODELOS-GEMMA4.md" ]]; then
+  cp "$ROOT/deploy/offline/MODELOS-GEMMA4.md" "$OUT/"
+fi
+chmod +x "$OUT/install.sh" "$OUT/scripts/generate-certs.sh" "$OUT/scripts/docker-hosts.sh" \
+  "$OUT/scripts/setup-encrypted-data.sh" "$OUT/scripts/backup-encrypted.sh" \
+  "$OUT/scripts/restore-encrypted.sh"
+# Los datos y la configuración con secretos no deben quedar legibles para todos.
+chmod 600 "$OUT/localia.env" "$OUT/localia-data.tar" 2>/dev/null || true
 
 cat > "$OUT/.env" <<EOF
 # Variables que lee docker compose en la VM.

@@ -73,16 +73,19 @@ export function greetingFor(date: Date): string {
  * Elige la pregunta de apertura. Con historial previo se mezcla el bloque de
  * continuidad; dentro de cada bloque pesa más lo que encaja con la hora.
  */
-export function pickWelcomeQuestion(options: {
-  hasHistory?: boolean;
-  now?: Date;
-  recent?: readonly string[];
-  random?: () => number;
-} = {}): string {
+export function pickWelcomeQuestion(
+  options: {
+    hasHistory?: boolean;
+    now?: Date;
+    recent?: readonly string[];
+    random?: () => number;
+  } = {},
+): string {
   const now = options.now ?? new Date();
   const random = options.random ?? Math.random;
   const period = periodFor(now);
-  const preferred = period === 'morning' ? MORNING_PREFERRED : period === 'afternoon' ? AFTERNOON_PREFERRED : null;
+  const preferred =
+    period === 'morning' ? MORNING_PREFERRED : period === 'afternoon' ? AFTERNOON_PREFERRED : null;
   const recent = new Set(options.recent ?? []);
 
   const candidates: { question: string; weight: number }[] = [];
@@ -110,18 +113,27 @@ type WritableStorage = Pick<Storage, 'getItem' | 'setItem'>;
 
 const keyFor = (userId: string) => `${STORAGE_PREFIX}${userId}`;
 
-export function readRecentQuestions(userId: string, storage: ReadableStorage = localStorage): string[] {
+export function readRecentQuestions(
+  userId: string,
+  storage: ReadableStorage = localStorage,
+): string[] {
   try {
     const raw = storage.getItem(keyFor(userId));
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
   } catch {
     return [];
   }
 }
 
-export function rememberQuestion(userId: string, question: string, storage: WritableStorage = localStorage): void {
+export function rememberQuestion(
+  userId: string,
+  question: string,
+  storage: WritableStorage = localStorage,
+): void {
   try {
     const recent = readRecentQuestions(userId, storage);
     const next = [...recent.filter((item) => item !== question), question].slice(-RECENT_LIMIT);

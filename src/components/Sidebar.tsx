@@ -11,13 +11,15 @@ import {
   PinOff,
   Plus,
   Search,
+  Settings2,
   Share2,
   Sun,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
-import type { Conversation, User } from '../lib/types.ts';
+import type { Assistant, AssistantLayout, Conversation, User } from '../lib/types.ts';
+import { AssistantTile } from './AssistantTile.tsx';
 import { conversationLabel, groupByDate } from '../lib/format.ts';
 import { cn, useOnClickOutside } from '../lib/utils.ts';
 import { useTheme } from '../lib/theme.tsx';
@@ -32,6 +34,12 @@ interface Props {
   activeId?: string;
   search: string;
   onSearch: (value: string) => void;
+  layout: AssistantLayout;
+  assistantsEnabled: boolean;
+  assistants: Assistant[];
+  activeAssistantKey: string | null;
+  onSelectAssistant: (assistant: Assistant | null) => void;
+  onManageAssistants: () => void;
   onSelect: (id: string) => void;
   onNew: () => void;
   onRename: (conversation: Conversation, title: string) => void;
@@ -65,7 +73,7 @@ function Dropdown({
       className={cn(
         'anim-in absolute z-30 w-44 overflow-hidden rounded-md border border-line bg-surface py-1 shadow-[var(--shadow-soft)]',
         align === 'right' ? 'right-0' : 'left-0',
-        placement === 'above' ? 'bottom-full mb-1' : 'mt-1'
+        placement === 'above' ? 'bottom-full mb-1' : 'mt-1',
       )}
       role="menu"
     >
@@ -92,7 +100,9 @@ function MenuItem({
       onClick={onClick}
       className={cn(
         'flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[13px] transition',
-        danger ? 'text-danger hover:bg-danger/10' : 'text-ink-soft hover:bg-surface-2 hover:text-ink'
+        danger
+          ? 'text-danger hover:bg-danger/10'
+          : 'text-ink-soft hover:bg-surface-2 hover:text-ink',
       )}
     >
       <span className="text-muted">{icon}</span>
@@ -159,7 +169,7 @@ function ConversationRow({
             'group flex w-full items-center gap-2 rounded-sm px-2.5 py-2 pr-8 text-left text-[13px] transition',
             active
               ? 'bg-surface text-ink shadow-[inset_2px_0_0_var(--c-cyan)]'
-              : 'text-ink-soft hover:bg-surface-2 hover:text-ink hover:shadow-[inset_2px_0_0_var(--c-cyan)]'
+              : 'text-ink-soft hover:bg-surface-2 hover:text-ink hover:shadow-[inset_2px_0_0_var(--c-cyan)]',
           )}
           title={conversationLabel(conversation)}
         >
@@ -180,7 +190,7 @@ function ConversationRow({
           }}
           className={cn(
             'absolute right-1 top-1/2 -translate-y-1/2 rounded-sm p-1 text-faint transition hover:bg-surface-3 hover:text-ink focus-visible:bg-surface-3',
-            menuOpen && 'bg-surface-3 text-ink'
+            menuOpen && 'bg-surface-3 text-ink',
           )}
           aria-label="Opciones de la conversación"
           aria-expanded={menuOpen}
@@ -257,6 +267,12 @@ export default function Sidebar({
   activeId,
   search,
   onSearch,
+  layout,
+  assistantsEnabled,
+  assistants,
+  activeAssistantKey,
+  onSelectAssistant,
+  onManageAssistants,
   onSelect,
   onNew,
   onRename,
@@ -276,14 +292,20 @@ export default function Sidebar({
 
   return (
     <>
-      {open && <div className="fixed inset-0 z-40 bg-black/40 md:hidden" onClick={onClose} aria-hidden="true" />}
+      {open && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 md:hidden"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
 
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-[282px] shrink-0 flex-col border-r border-line bg-surface-2',
           'transform transition-transform duration-200 md:static md:z-auto md:translate-x-0 md:transition-[margin-left] md:duration-300',
           open ? 'translate-x-0' : '-translate-x-full',
-          collapsed ? 'md:-ml-[282px] md:border-r-0' : 'md:ml-0'
+          collapsed ? 'md:-ml-[282px] md:border-r-0' : 'md:ml-0',
         )}
         aria-label="Historial de conversaciones"
         onPointerDown={onInteract}
@@ -301,8 +323,12 @@ export default function Sidebar({
             className="hidden h-7 w-7 shrink-0 object-contain dark:block"
           />
           <span className="min-w-0 flex-1 leading-[1.15]">
-            <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em]">IA Local</span>
-            <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">ETECSA</span>
+            <span className="block truncate text-[13.5px] font-semibold tracking-[-0.01em]">
+              IA Local
+            </span>
+            <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-faint">
+              ETECSA
+            </span>
           </span>
           <button
             type="button"
@@ -334,9 +360,76 @@ export default function Sidebar({
           </button>
         </div>
 
+        {layout === 'sidebar' && assistantsEnabled && (
+          <div className="px-2.5 pb-2">
+            <div className="flex items-center justify-between px-1 pb-1.5">
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.07em] text-faint">
+                Asistentes
+              </span>
+              <button
+                type="button"
+                onClick={onManageAssistants}
+                className="rounded-sm p-1 text-muted transition hover:bg-surface-3 hover:text-ink"
+                aria-label="Gestionar asistentes"
+                title="Gestionar asistentes"
+              >
+                <Settings2 size={13} />
+              </button>
+            </div>
+            <div className="as-tray-grid">
+              <button
+                type="button"
+                onClick={() => onSelectAssistant(null)}
+                className={cn('as-tray-card', activeAssistantKey === 'general' && 'is-active')}
+                aria-pressed={activeAssistantKey === 'general'}
+                title="Chat general"
+              >
+                <AssistantTile assistant={null} size="md" />
+                <span className="as-name">Chat general</span>
+              </button>
+              {assistants.map((assistant) => {
+                const active = assistant.id === activeAssistantKey;
+                return (
+                  <button
+                    key={assistant.id}
+                    type="button"
+                    onClick={() => onSelectAssistant(assistant)}
+                    title={assistant.description || assistant.name}
+                    className={cn('as-tray-card', active && 'is-active')}
+                    aria-pressed={active}
+                  >
+                    <AssistantTile assistant={assistant} size="md" />
+                    <span className="as-name">{assistant.name}</span>
+                    {assistant.visibility === 'global' && (
+                      <span
+                        className="as-global-dot"
+                        title="Asistente global publicado por un administrador"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center justify-between px-1 pt-1.5 text-[10px] text-faint">
+              <span>{assistants.length + 1} visibles</span>
+              <button
+                type="button"
+                onClick={onManageAssistants}
+                className="font-semibold text-[var(--as-accent-strong)] transition hover:underline"
+              >
+                Ver todos
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="px-2.5 pb-2">
           <div className="relative">
-            <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint"
+            />
             <input
               value={search}
               onChange={(event) => onSearch(event.target.value)}
@@ -398,7 +491,7 @@ export default function Sidebar({
                     onOpenUsers();
                   }}
                 >
-                  Usuarios
+                  Usuarios y configuración
                 </MenuItem>
               )}
               {user.source !== 'ldap' && (
@@ -433,7 +526,9 @@ export default function Sidebar({
               {initials}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-[12.5px] font-medium text-ink">{user.displayName}</span>
+              <span className="block truncate text-[12.5px] font-medium text-ink">
+                {user.displayName}
+              </span>
               <span className="block truncate text-[11px] text-faint">
                 @{user.username} · {user.role === 'admin' ? 'Administrador' : 'Usuario'}
               </span>

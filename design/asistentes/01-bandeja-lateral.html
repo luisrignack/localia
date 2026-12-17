@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idea 01 · Bandeja cálida en la barra lateral</title>
+    <link rel="stylesheet" href="assets/mock.css" />
+    <style>
+      /* Idea 01: cuadrícula 2×2 de cuadrados redondeados bajo "Nuevo chat". */
+      .assist-section {
+        padding: 0 12px 12px;
+      }
+      .assist-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 7px;
+      }
+      .assist-mini {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        min-height: 88px;
+        padding: 9px 9px 10px;
+        border-radius: 16px;
+        border: 1px solid var(--w-line);
+        background: #fffaf3;
+        color: var(--w-ink);
+        text-align: left;
+        cursor: pointer;
+        transition:
+          transform 0.16s ease,
+          border-color 0.16s ease,
+          background 0.16s ease,
+          box-shadow 0.16s ease;
+      }
+      .assist-mini:hover {
+        transform: translateY(-2px);
+        border-color: #dfbea2;
+        background: #fffdf9;
+        box-shadow: 0 12px 24px -18px #8d4a24;
+      }
+      .assist-mini .tile {
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+      }
+      .assist-mini .tile svg {
+        width: 18px;
+        height: 18px;
+      }
+      .assist-mini .name {
+        font-size: 11.5px;
+        font-weight: 600;
+        line-height: 1.25;
+        letter-spacing: -0.005em;
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+      .assist-mini .dot-global {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #d98a48;
+        box-shadow: 0 0 0 3px rgb(217 138 72 / 0.18);
+      }
+      .assist-mini.is-active {
+        border-color: #d07b53;
+        background: linear-gradient(160deg, #fff8ee, #fbe5d2);
+        box-shadow:
+          0 12px 24px -16px #b65b30,
+          inset 0 0 0 1px rgb(208 123 83 / 0.18);
+      }
+      .assist-mini.is-active::after {
+        content: '';
+        position: absolute;
+        right: 9px;
+        bottom: 9px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #c8613b;
+        box-shadow: 0 0 0 3px rgb(200 97 59 / 0.16);
+      }
+      .assist-mini.is-active .tile {
+        transform: translateY(-1px) rotate(-2deg);
+      }
+      .side-divider {
+        height: 1px;
+        margin: 0 12px 10px;
+        background: var(--w-line);
+      }
+      .assist-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 4px 6px;
+      }
+      .assist-foot .hint {
+        font-size: 10.5px;
+        color: var(--w-faint);
+      }
+      .link-warm {
+        border: 0;
+        background: transparent;
+        padding: 0;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: #a8572f;
+        cursor: pointer;
+      }
+      .link-warm:hover {
+        text-decoration: underline;
+      }
+
+      /* bienvenida con el asistente activo */
+      .welcome {
+        padding-top: 10px;
+      }
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #a66a42;
+      }
+      .welcome h1 {
+        margin: 8px 0 4px;
+        font-size: clamp(23px, 2.6vw, 30px);
+        font-weight: 650;
+        letter-spacing: -0.035em;
+        line-height: 1.12;
+      }
+      .welcome > p {
+        margin: 0;
+        color: var(--w-soft);
+        font-size: 13.5px;
+      }
+      .active-card {
+        display: flex;
+        gap: 14px;
+        margin-top: 20px;
+        padding: 16px;
+        border-radius: 20px;
+        border: 1px solid #ecd6c0;
+        background: linear-gradient(155deg, #fffdf9 35%, #fdf0e0);
+        box-shadow: 0 18px 40px -32px #8a4c24;
+      }
+      .active-card .tile {
+        width: 50px;
+        height: 50px;
+        border-radius: 17px;
+      }
+      .active-card .tile svg {
+        width: 24px;
+        height: 24px;
+      }
+      .active-card h2 {
+        margin: 1px 0 3px;
+        font-size: 15px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+      .active-card p {
+        margin: 0;
+        color: var(--w-soft);
+        font-size: 12.5px;
+      }
+      .meta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 10px;
+      }
+      .meta-pill {
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: #fff6ea;
+        border: 1px solid #eed7c0;
+        color: #8b5b3a;
+        font-size: 10.5px;
+        font-weight: 500;
+      }
+      .suggest-label {
+        margin: 20px 0 8px;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--w-faint);
+      }
+      .suggestions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .suggestions button {
+        padding: 7px 12px;
+        border-radius: 12px;
+        border: 1px solid var(--w-line);
+        background: var(--w-surface);
+        color: var(--w-soft);
+        font-size: 12px;
+        cursor: pointer;
+        transition:
+          transform 0.15s ease,
+          border-color 0.15s ease,
+          color 0.15s ease,
+          background 0.15s ease;
+      }
+      .suggestions button:hover {
+        transform: translateY(-1px);
+        border-color: #dfba9c;
+        background: #fff4e7;
+        color: var(--w-ink);
+      }
+      .composer-chip-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding-left: 2px;
+      }
+      .composer-chip-row .chip {
+        box-shadow: 0 6px 14px -10px #8d4a24;
+      }
+      @media (max-width: 720px) {
+        .chat-inner {
+          max-width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body class="mock-body">
+    <div class="demo-strip">
+      <a class="demo-back" href="index.html">← Todas las ideas</a>
+      <span class="demo-num">Idea 01</span>
+      <strong>Bandeja cálida en la barra lateral</strong>
+      <span class="demo-note">Cuadrícula 2×2 de cuadrados redondeados bajo «Nuevo chat»</span>
+      <span class="demo-spacer"></span>
+      <span class="demo-palette" aria-hidden="true">
+        <i style="background: #c8613b"></i><i style="background: #e0a24e"></i
+        ><i style="background: #f2c391"></i><i style="background: #fcebdc"></i>
+      </span>
+    </div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="../../public/brand/etecsa-mark.png" alt="ETECSA" />
+          <div>
+            <span class="brand-title">IA Local</span>
+            <span class="brand-sub">ETECSA</span>
+          </div>
+        </div>
+
+        <div class="side-pad">
+          <button class="new-chat" type="button" data-action="new-chat">
+            <span data-icon="plus"></span> Nuevo chat
+          </button>
+        </div>
+
+        <section class="assist-section" aria-label="Asistentes">
+          <div class="side-label">
+            <span>Asistentes</span>
+            <button
+              class="icon-btn"
+              type="button"
+              title="Gestionar asistentes"
+              aria-label="Gestionar asistentes"
+              data-action="manage"
+            >
+              <span data-icon="settings"></span>
+            </button>
+          </div>
+          <div class="assist-grid">
+            <button
+              class="assist-mini js-assistant"
+              type="button"
+              data-assistant="general"
+              aria-pressed="false"
+            >
+              <span class="tile tone-general"><span data-icon="message"></span></span>
+              <span class="name">Chat general</span>
+            </button>
+            <button
+              class="assist-mini js-assistant is-active"
+              type="button"
+              data-assistant="k8s"
+              aria-pressed="true"
+              title="Asistente global · Solo lectura para diagnóstico"
+            >
+              <span class="tile tone-k8s"><span data-icon="boxes"></span></span>
+              <span class="name">Experto en Kubernetes</span>
+              <span class="dot-global" title="Global"></span>
+            </button>
+            <button
+              class="assist-mini js-assistant"
+              type="button"
+              data-assistant="tf"
+              aria-pressed="false"
+            >
+              <span class="tile tone-tf"><span data-icon="layers"></span></span>
+              <span class="name">Terraform / IaC</span>
+            </button>
+            <button
+              class="assist-mini js-assistant"
+              type="button"
+              data-assistant="docker"
+              aria-pressed="false"
+            >
+              <span class="tile tone-docker"><span data-icon="container"></span></span>
+              <span class="name">Docker &amp; Compose</span>
+            </button>
+          </div>
+          <div class="assist-foot">
+            <span class="hint">4 visibles · 1 global</span>
+            <button class="link-warm" type="button" data-action="manage">Ver todos</button>
+          </div>
+        </section>
+
+        <div class="side-divider"></div>
+
+        <div class="side-pad" style="padding-bottom: 2px">
+          <div class="side-search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Buscar conversaciones"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+
+        <nav class="history" aria-label="Historial de conversaciones">
+          <div class="hist-title">Hoy</div>
+          <button class="hist-item is-active" type="button">
+            <span class="mini-tile tile tone-k8s xs"><span data-icon="boxes"></span></span>
+            <span>Diagnóstico de pod en CrashLoopBackOff</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Resumen del despliegue de ayer</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-tf xs"><span data-icon="layers"></span></span>
+            <span>Módulo de red en Terraform</span>
+          </button>
+          <div class="hist-title">Esta semana</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Explicar política de retención de logs</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-docker xs"><span data-icon="container"></span></span>
+            <span>Optimizar Dockerfile multi-stage</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Documentar API de inventario</span>
+          </button>
+        </nav>
+
+        <div class="side-foot">
+          <span class="avatar">LA</span>
+          <span style="flex: 1">ladmin</span>
+          <span class="badge-global">Admin</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <span class="topbar-title">Nuevo chat</span>
+          <span class="topbar-sub" style="margin-left: auto">Maqueta de interfaz</span>
+          <span class="model-pill"><span class="status-dot"></span> gemma4:e2b-it-qat</span>
+        </header>
+
+        <div class="chat-scroll">
+          <div class="chat-inner welcome">
+            <span class="eyebrow"
+              ><span data-icon="sparkles" style="width: 13px; height: 13px"></span> Asistente
+              listo</span
+            >
+            <h1>Buenas tardes, Luis</h1>
+            <p>
+              Elige un asistente en la barra lateral o escribe directamente para empezar con el
+              seleccionado.
+            </p>
+
+            <div class="active-card">
+              <span class="tile tone-k8s" data-active-tone
+                ><span data-icon="boxes" data-active-icon></span
+              ></span>
+              <div style="min-width: 0">
+                <h2 data-active-name>Experto en Kubernetes</h2>
+                <p data-active-desc>Diagnóstico SRE, YAML y buenas prácticas de clúster.</p>
+                <div class="meta-row">
+                  <span class="meta-pill">temp 0.2</span>
+                  <span class="meta-pill">ctx 8192</span>
+                  <span class="meta-pill">global</span>
+                </div>
+              </div>
+            </div>
+
+            <p class="suggest-label">Prueba con</p>
+            <div class="suggestions">
+              <button
+                type="button"
+                data-action="suggestion"
+                data-prompt="¿Cómo diagnostico un pod en CrashLoopBackOff?"
+              >
+                ¿Cómo diagnostico un pod en CrashLoopBackOff?
+              </button>
+              <button
+                type="button"
+                data-action="suggestion"
+                data-prompt="Muéstrame un Deployment con probes y recursos"
+              >
+                Deployment con probes y recursos
+              </button>
+              <button
+                type="button"
+                data-action="suggestion"
+                data-prompt="Revisa este YAML de Service y explica qué falla"
+              >
+                Revisar un YAML de Service
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <div class="composer-chip-row">
+              <span class="chip">
+                <span class="tile xs tone-k8s" data-active-tone
+                  ><span data-icon="boxes" data-active-icon></span
+                ></span>
+                <span data-active-name>Experto en Kubernetes</span>
+              </span>
+            </div>
+            <div class="composer">
+              <textarea
+                rows="1"
+                data-composer
+                data-active-placeholder
+                placeholder="Pregunta a Experto en Kubernetes…"
+                aria-label="Mensaje"
+              ></textarea>
+              <button class="send-btn" type="button" aria-label="Enviar" data-action="send">
+                <span data-icon="send"></span>
+              </button>
+            </div>
+            <p class="footnote">
+              Maqueta estática · Los asistentes no comparten conversaciones ni archivos.
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/mock.js"></script>
+  </body>
+</html>

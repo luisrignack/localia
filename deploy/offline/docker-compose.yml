@@ -15,8 +15,8 @@ name: localia
 x-logging: &default-logging
   driver: json-file
   options:
-    max-size: "10m"
-    max-file: "3"
+    max-size: '10m'
+    max-file: '3'
 
 services:
   localia:
@@ -26,16 +26,19 @@ services:
     env_file:
       - ./localia.env
     volumes:
-      - localia-data:/data
+      # Por defecto, volumen Docker localia-data. Para cifrado en reposo con
+      # LUKS, define LOCALIA_DATA_DIR=/var/lib/localia/data en .env (bind mount
+      # a un sistema de archivos cifrado; ver scripts/setup-encrypted-data.sh).
+      - ${LOCALIA_DATA_DIR:-localia-data}:/data
       # CA interna del directorio LDAP(S), si hace falta (ver localia.env).
       - ./certs:/certs:ro
     expose:
-      - "3000"
+      - '3000'
     depends_on:
       ollama:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/api/health']
       interval: 30s
       timeout: 5s
       retries: 3
@@ -46,20 +49,20 @@ services:
       - localia
 
   ollama:
-    image: ${OLLAMA_IMAGE:-ollama/ollama:0.30.10}
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.30.10@sha256:bfc9c6d53cc6989aa5131a6fde6b162b2802d4d337657f3253b5f69579bddeee}
     container_name: localia-ollama
     restart: unless-stopped
     environment:
       # Un solo modelo cargado y una generación a la vez para acotar la RAM.
-      OLLAMA_KEEP_ALIVE: "30m"
-      OLLAMA_MAX_LOADED_MODELS: "1"
-      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_KEEP_ALIVE: '30m'
+      OLLAMA_MAX_LOADED_MODELS: '1'
+      OLLAMA_NUM_PARALLEL: '1'
     volumes:
       - ollama-data:/root/.ollama
     expose:
-      - "11434"
+      - '11434'
     healthcheck:
-      test: ["CMD", "ollama", "list"]
+      test: ['CMD', 'ollama', 'list']
       interval: 30s
       timeout: 10s
       retries: 5
@@ -69,7 +72,7 @@ services:
       - localia
 
   nginx:
-    image: ${NGINX_IMAGE:-nginx:1.27-alpine}
+    image: ${NGINX_IMAGE:-nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10}
     container_name: localia-nginx
     restart: unless-stopped
     environment:
@@ -81,8 +84,8 @@ services:
       # Se cambian desde bundle.conf/.env (prepare-bundle.sh --http-port/--https-port)
       # o con HTTP_PORT/HTTPS_PORT en el entorno. Si el 443 ya está ocupado,
       # publica por ejemplo 8443 y entra por https://nombre:8443.
-      - "${HTTP_PORT:-80}:80"
-      - "${HTTPS_PORT:-443}:443"
+      - '${HTTP_PORT:-80}:80'
+      - '${HTTPS_PORT:-443}:443'
     volumes:
       - ./nginx/localia.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./certs:/etc/nginx/certs:ro

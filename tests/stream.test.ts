@@ -32,8 +32,15 @@ const ollama = createServer((req, res) => {
             details: { parameter_size: '2B', quantization_level: 'Q4' },
             capabilities: ['completion', 'thinking', 'vision'],
           },
+          {
+            name: 'gemma4:text-only',
+            modified_at: '2026-01-01T00:00:00Z',
+            size: 1024,
+            details: { parameter_size: '2B', quantization_level: 'Q4' },
+            capabilities: ['completion'],
+          },
         ],
-      })
+      }),
     );
     return;
   }
@@ -59,7 +66,9 @@ const ollama = createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'application/x-ndjson' });
       res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'pienso' } }) + '\n');
       res.write(JSON.stringify({ message: { role: 'assistant', content: '# Título\n\n' } }) + '\n');
-      res.write(JSON.stringify({ message: { role: 'assistant', content: 'Texto de respuesta.' } }) + '\n');
+      res.write(
+        JSON.stringify({ message: { role: 'assistant', content: 'Texto de respuesta.' } }) + '\n',
+      );
       res.end(JSON.stringify({ done: true, done_reason: 'stop', eval_count: 3 }) + '\n');
     });
     return;
@@ -115,9 +124,11 @@ const setup = await app.inject({
   payload: { username: 'stream', password: 'secreto-stream-123', displayName: 'Stream' },
 });
 assert.equal(setup.statusCode, 200, setup.body);
+assert.equal(json(setup).mfaRequired, undefined);
 
 const session = readCookie(setup.headers['set-cookie'], 'localia_session');
-const sessionCsrf = readCookie(setup.headers['set-cookie'], 'localia_csrf');
+const sessionCsrf = readCookie(setup.headers['set-cookie'], 'localia_csrf') ?? csrf;
+assert.ok(session);
 const cookies = `localia_session=${session}; localia_csrf=${sessionCsrf}`;
 const headers = { cookie: cookies, 'x-csrf-token': sessionCsrf! };
 
@@ -147,9 +158,7 @@ test('envía el razonamiento y el texto como eventos SSE y guarda la respuesta',
   assert.match(res.body, /"text":"pienso"/);
   assert.match(res.body, /"text":"Texto de respuesta\."/);
 
-  const done = res.body
-    .split('\n\n')
-    .find((block) => block.startsWith('event: done')) as string;
+  const done = res.body.split('\n\n').find((block) => block.startsWith('event: done')) as string;
   const payload = JSON.parse(done.split('\ndata: ')[1]) as Record<string, any>;
   assert.equal(payload.stopped, false);
   assert.equal(payload.failed, null);
@@ -163,7 +172,10 @@ test('envía el razonamiento y el texto como eventos SSE y guarda la respuesta',
 });
 
 test('regenerar sin mensajes del usuario no borra el historial', async () => {
-  const empty = store.createConversation({ userId: json(setup).user.id, model: 'gemma4:e2b-it-qat' });
+  const empty = store.createConversation({
+    userId: json(setup).user.id,
+    model: 'gemma4:e2b-it-qat',
+  });
   const orphan = store.addMessage({
     conversationId: empty.id,
     role: 'assistant',
@@ -183,7 +195,10 @@ test('regenerar sin mensajes del usuario no borra el historial', async () => {
 });
 
 test('el listado recorta la vista previa y trata los comodines como texto', async () => {
-  const long = store.createConversation({ userId: json(setup).user.id, model: 'gemma4:e2b-it-qat' });
+  const long = store.createConversation({
+    userId: json(setup).user.id,
+    model: 'gemma4:e2b-it-qat',
+  });
   store.addMessage({ conversationId: long.id, role: 'user', content: 'a'.repeat(5000) });
 
   const list = await app.inject({
@@ -192,9 +207,8 @@ test('el listado recorta la vista previa y trata los comodines como texto', asyn
     headers: { cookie: cookies },
   });
   assert.equal(list.statusCode, 200);
-  const preview = json(list).conversations.find(
-    (item: any) => item.id === long.id
-  ).preview as string;
+  const preview = json(list).conversations.find((item: any) => item.id === long.id)
+    .preview as string;
   assert.equal(preview.length, store.PREVIEW_CHARS);
 
   // '%' no debe comportarse como comodín de SQL.
@@ -215,10 +229,23 @@ test('el listado recorta la vista previa y trata los comodines como texto', asyn
 });
 
 test('la versión de Ollama se cachea entre peticiones', async () => {
+  // Solo la sesión autenticada recibe la versión; la primera petición calienta la caché.
+  await app.inject({ method: 'GET', url: '/api/status', headers: { cookie: cookies } });
   const before = calls.filter((call) => call.includes('/api/version')).length;
 
-  await app.inject({ method: 'GET', url: '/api/status' });
-  await app.inject({ method: 'GET', url: '/api/status' });
+  const first = await app.inject({
+    method: 'GET',
+    url: '/api/status',
+    headers: { cookie: cookies },
+  });
+  const second = await app.inject({
+    method: 'GET',
+    url: '/api/status',
+    headers: { cookie: cookies },
+  });
+  assert.equal(first.statusCode, 200, first.body);
+  assert.equal(second.statusCode, 200, second.body);
+  assert.equal(json(first).authenticated, true);
 
   const after = calls.filter((call) => call.includes('/api/version')).length;
   assert.equal(after - before, 0, 'no se repite la consulta dentro del TTL');
@@ -264,11 +291,110 @@ test('sube una imagen, la sirve al dueño y la envía a Ollama como images', asy
   });
   assert.equal(res.statusCode, 200, res.body);
 
-  const payload = chatPayloads.find((item) => item?.messages?.some((m: any) => Array.isArray(m.images)));
+  const payload = chatPayloads.find((item) =>
+    item?.messages?.some((m: any) => Array.isArray(m.images)),
+  );
   assert.ok(payload, 'la petición a Ollama debe llevar imágenes');
   const userMsg = payload.messages.find((m: any) => Array.isArray(m.images));
   assert.equal(userMsg.role, 'user');
   assert.equal(userMsg.images.length, 1);
   assert.equal(userMsg.images[0], png.toString('base64'));
   assert.match(userMsg.content, /Imagen adjunta/);
+});
+
+test('los enlaces públicos sirven las imágenes de la conversación', async () => {
+  const share = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversationId}/share`,
+    headers,
+  });
+  assert.equal(share.statusCode, 200, share.body);
+  const token = json(share).token as string;
+
+  const shared = await app.inject({ method: 'GET', url: `/api/shared/${token}` });
+  assert.equal(shared.statusCode, 200, shared.body);
+  const withImage = json(shared).messages.find(
+    (message: any) => Array.isArray(message.attachments) && message.attachments.length > 0,
+  );
+  assert.ok(withImage, 'la conversación pública conserva los metadatos del adjunto');
+  const url = withImage.attachments[0].url as string;
+  assert.match(url, new RegExp(`^/api/shared/${token}/attachments/`));
+
+  const image = await app.inject({ method: 'GET', url });
+  assert.equal(image.statusCode, 200, image.body);
+  assert.match(String(image.headers['content-type']), /image\/png/);
+  assert.equal(image.rawPayload[0], 137);
+});
+
+test('no guarda el mensaje si la validación del modelo falla', async () => {
+  const userId = json(setup).user.id as string;
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 1]);
+  const uploaded = await app.inject({
+    method: 'POST',
+    url: '/api/attachments?name=sin-vision.png',
+    headers: { ...headers, 'content-type': 'application/octet-stream' },
+    payload: png,
+  });
+  assert.equal(uploaded.statusCode, 201, uploaded.body);
+  const attachmentId = json(uploaded).attachment.id as string;
+
+  const conversation = store.createConversation({ userId, model: 'gemma4:text-only' });
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages`,
+    headers,
+    payload: { content: '¿Qué ves?', attachmentIds: [attachmentId] },
+  });
+  assert.equal(res.statusCode, 400, res.body);
+  assert.equal(store.listMessages(conversation.id).length, 0, 'no se guarda el turno fallido');
+  assert.equal(
+    store.getAttachmentById(attachmentId)?.messageId,
+    null,
+    'el adjunto sigue pendiente para reintentarlo',
+  );
+});
+
+test('regenerar no borra la respuesta anterior si la validación falla', async () => {
+  const userId = json(setup).user.id as string;
+  const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 1]);
+  const conversation = store.createConversation({ userId, model: 'gemma4:text-only' });
+  const question = store.addMessage({
+    conversationId: conversation.id,
+    role: 'user',
+    content: 'Mira esta imagen',
+  });
+  const attachment = store.addAttachment({
+    userId,
+    filename: 'historica.png',
+    kind: 'png',
+    bytes: png.length,
+    chars: 0,
+    truncated: false,
+    text: '',
+    imageData: png,
+  });
+  store.attachToMessage({
+    ids: [attachment.id],
+    userId,
+    conversationId: conversation.id,
+    messageId: question.id,
+  });
+  const previous = store.addMessage({
+    conversationId: conversation.id,
+    role: 'assistant',
+    content: 'Respuesta anterior que no debe perderse',
+    model: 'gemma4:text-only',
+  });
+
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversation.id}/messages`,
+    headers,
+    payload: { regenerate: true },
+  });
+  assert.equal(res.statusCode, 400, res.body);
+  assert.ok(
+    store.getMessageById(conversation.id, previous.id),
+    'la respuesta anterior sigue guardada',
+  );
 });

@@ -1,7 +1,7 @@
 import { extname } from 'node:path';
 import mammoth from 'mammoth';
 import { PDFParse } from 'pdf-parse';
-import * as XLSX from 'xlsx';
+import ExcelJS from 'exceljs';
 
 /** Tamaño máximo de un archivo subido por el usuario. */
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -13,15 +13,7 @@ export const MAX_ATTACHMENT_CHARS = 200_000;
 const MAX_SHEET_ROWS = 1_000;
 const MAX_SHEET_COLUMNS = 40;
 
-export type AttachmentKind =
-  | 'txt'
-  | 'docx'
-  | 'xlsx'
-  | 'pdf'
-  | 'png'
-  | 'jpg'
-  | 'webp'
-  | 'gif';
+export type AttachmentKind = 'txt' | 'docx' | 'xlsx' | 'pdf' | 'png' | 'jpg' | 'webp' | 'gif';
 
 export const ATTACHMENT_KINDS: AttachmentKind[] = [
   'txt',
@@ -120,7 +112,7 @@ function sniffImageKind(buffer: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
  * - Texto: sin bytes de control raros y decodificable como texto.
  */
 export function sniffAttachmentKind(filename: string, buffer: Buffer): AttachmentKind | null {
-    const expected = attachmentKindFor(filename);
+  const expected = attachmentKindFor(filename);
   if (!expected || buffer.length === 0) return null;
 
   if (isImageKind(expected)) {
@@ -133,7 +125,11 @@ export function sniffAttachmentKind(filename: string, buffer: Buffer): Attachmen
   }
 
   const isZip =
-    buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04;
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    buffer[2] === 0x03 &&
+    buffer[3] === 0x04;
   if (expected === 'docx' || expected === 'xlsx') {
     if (!isZip) return null;
     // El paquete debe contener [Content_Types].xml; si no, no es OOXML.
@@ -143,7 +139,8 @@ export function sniffAttachmentKind(filename: string, buffer: Buffer): Attachmen
   }
 
   // Texto plano: rechaza binarios con muchos bytes NUL o de control.
-  if (isZip || (buffer.length >= 4 && buffer.subarray(0, 4).toString('latin1') === '%PDF')) return null;
+  if (isZip || (buffer.length >= 4 && buffer.subarray(0, 4).toString('latin1') === '%PDF'))
+    return null;
   const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
   let suspicious = 0;
   for (const byte of sample) {
@@ -189,32 +186,60 @@ async function extractDocx(buffer: Buffer): Promise<string> {
   return result.value;
 }
 
-function extractXlsx(buffer: Buffer): string {
-  const book = XLSX.read(buffer, { type: 'buffer', cellDates: true, sheetRows: MAX_SHEET_ROWS });
-  const parts: string[] = [];
-
-  for (const name of book.SheetNames) {
-    const sheet = book.Sheets[name];
-    if (!sheet) continue;
-
-    const rows = XLSX.utils.sheet_to_json<string[]>(sheet, {
-      header: 1,
-      blankrows: false,
-      defval: '',
-      raw: false,
-    }) as unknown as unknown[][];
-
-    if (!rows.length) continue;
-
-    parts.push(`## Hoja: ${name}`);
-    for (const row of rows) {
-      const cells = row
-        .slice(0, MAX_SHEET_COLUMNS)
-        .map((cell) => String(cell ?? '').replace(/\s+/g, ' ').trim());
-      if (cells.some(Boolean)) parts.push(cells.join(' | '));
+/** Texto visible de una celda de ExcelJS (valor simple, fórmula, enlace o texto enriquecido). */
+function xlsxCellText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'object') {
+    const cell = value as Record<string, unknown>;
+    if (Array.isArray(cell.richText)) {
+      return cell.richText
+        .map((part) =>
+          part && typeof part === 'object' ? String((part as { text?: unknown }).text ?? '') : '',
+        )
+        .join('');
     }
-    if (book.SheetNames.length > 1) parts.push('');
+    if ('result' in cell) return xlsxCellText(cell.result);
+    if ('text' in cell) return String(cell.text ?? '');
+    if ('error' in cell) return '';
+    if ('formula' in cell) return '';
+    return '';
   }
+  return String(value);
+}
+
+async function extractXlsx(buffer: Buffer): Promise<string> {
+  const workbook = new ExcelJS.Workbook();
+  // El tipo Buffer de ExcelJS y el de @types/node no coinciden en la firma
+  // genérica de Node 24; en tiempo de ejecución es el mismo Uint8Array.
+  await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
+  const parts: string[] = [];
+  const multiple = workbook.worksheets.length > 1;
+
+  workbook.eachSheet((worksheet) => {
+    // ExcelJS ya tiene el libro en memoria; se recorren solo las filas y
+    // columnas permitidas para no amplificar el coste en hojas gigantes.
+    const rows = Math.min(worksheet.rowCount, MAX_SHEET_ROWS);
+    const columns = Math.min(worksheet.columnCount, MAX_SHEET_COLUMNS);
+    if (rows <= 0 || columns <= 0) return;
+
+    const lines: string[] = [];
+    for (let r = 1; r <= rows; r += 1) {
+      const row = worksheet.getRow(r);
+      const cells: string[] = [];
+      let hasValue = false;
+      for (let c = 1; c <= columns; c += 1) {
+        const text = xlsxCellText(row.getCell(c).value).replace(/\s+/g, ' ').trim();
+        if (text) hasValue = true;
+        cells.push(text);
+      }
+      if (hasValue) lines.push(cells.join(' | '));
+    }
+
+    if (!lines.length) return;
+    parts.push(`## Hoja: ${worksheet.name}`, ...lines);
+    if (multiple) parts.push('');
+  });
 
   return parts.join('\n');
 }
@@ -255,12 +280,12 @@ function tidy(text: string): string {
  */
 export async function extractAttachmentText(
   filename: string,
-  buffer: Buffer
+  buffer: Buffer,
 ): Promise<ExtractedAttachment> {
   const kind = sniffAttachmentKind(filename, buffer);
   if (!kind || !attachmentKindFor(filename)) {
     throw new Error(
-      'El contenido del archivo no coincide con su extensión. Puede ser un archivo dañado o de otro tipo.'
+      'El contenido del archivo no coincide con su extensión. Puede ser un archivo dañado o de otro tipo.',
     );
   }
 
@@ -269,12 +294,12 @@ export async function extractAttachmentText(
   let raw: string;
   try {
     if (kind === 'docx') raw = await extractDocx(buffer);
-    else if (kind === 'xlsx') raw = extractXlsx(buffer);
+    else if (kind === 'xlsx') raw = await extractXlsx(buffer);
     else if (kind === 'pdf') raw = await extractPdf(buffer);
     else raw = decodeText(buffer);
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
-    throw new Error(`No se pudo leer el archivo: ${detail.slice(0, 160)}`);
+    throw new Error(`No se pudo leer el archivo: ${detail.slice(0, 160)}`, { cause: err });
   }
 
   let text = tidy(raw);

@@ -144,14 +144,16 @@ export function parseMarkdown(markdown: string): DocBlock[] {
       }
       case 'table': {
         const header = (token.header ?? []).map((cell) => runsFromTokens(cell.tokens));
-        const rows = (token.rows ?? []).map((row) => row.map((cell) => runsFromTokens(cell.tokens)));
+        const rows = (token.rows ?? []).map((row) =>
+          row.map((cell) => runsFromTokens(cell.tokens)),
+        );
         blocks.push({
           type: 'table',
           header,
           rows,
           headerText: (token.header ?? []).map((cell) => plainRuns(runsFromTokens(cell.tokens))),
           rowText: (token.rows ?? []).map((row) =>
-            row.map((cell) => plainRuns(runsFromTokens(cell.tokens)))
+            row.map((cell) => plainRuns(runsFromTokens(cell.tokens))),
           ),
         });
         break;
@@ -181,7 +183,10 @@ export function parseMarkdown(markdown: string): DocBlock[] {
 }
 
 /** Extrae el primer encabezado de nivel 1 (o el primero disponible). */
-export function extractTitle(blocks: DocBlock[], fallback: string): { title: string; blocks: DocBlock[] } {
+export function extractTitle(
+  blocks: DocBlock[],
+  fallback: string,
+): { title: string; blocks: DocBlock[] } {
   const index = blocks.findIndex((block) => block.type === 'heading' && block.depth === 1);
   if (index >= 0) {
     const block = blocks[index];
@@ -193,7 +198,8 @@ export function extractTitle(blocks: DocBlock[], fallback: string): { title: str
   if (firstHeading >= 0) {
     const block = blocks[firstHeading];
     const title = block.type === 'heading' ? block.text : '';
-    if (title.trim()) return { title: title.trim(), blocks: blocks.filter((_, i) => i !== firstHeading) };
+    if (title.trim())
+      return { title: title.trim(), blocks: blocks.filter((_, i) => i !== firstHeading) };
   }
 
   return { title: fallback.trim() || 'Documento', blocks };

@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.ts';
@@ -6,7 +6,12 @@ import * as store from '../store.ts';
 import { safeFilename, type DocumentKind } from './kind.ts';
 
 const documentsDir = join(config.dataDir, 'documents');
-mkdirSync(documentsDir, { recursive: true });
+mkdirSync(documentsDir, { recursive: true, mode: 0o700 });
+try {
+  chmodSync(documentsDir, 0o700);
+} catch {
+  /* sistemas de archivos sin permisos POSIX */
+}
 
 export interface ClientDocument {
   id: string;
@@ -46,7 +51,7 @@ export function saveDocument(input: {
   const filename = safeFilename(input.title, input.kind);
   const file = documentPath(id, input.kind);
 
-  writeFileSync(file, input.buffer);
+  writeFileSync(file, input.buffer, { mode: 0o600 });
 
   try {
     const record = store.addDocument({

@@ -19,7 +19,15 @@ const sizes = {
   lg: 'max-w-3xl',
 };
 
-export default function Modal({ open, onClose, title, description, children, footer, size = 'md' }: ModalProps) {
+export default function Modal({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  size = 'md',
+}: ModalProps) {
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
@@ -52,7 +60,7 @@ export default function Modal({ open, onClose, title, description, children, foo
         aria-label={title}
         className={cn(
           'anim-in flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-xl border border-line bg-surface shadow-[var(--shadow-soft)] sm:rounded-xl',
-          sizes[size]
+          sizes[size],
         )}
       >
         <header className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
@@ -72,9 +80,13 @@ export default function Modal({ open, onClose, title, description, children, foo
 
         <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
 
-        {footer && <footer className="flex justify-end gap-2 border-t border-line px-5 py-3.5">{footer}</footer>}
+        {footer && (
+          <footer className="flex justify-end gap-2 border-t border-line px-5 py-3.5">
+            {footer}
+          </footer>
+        )}
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }

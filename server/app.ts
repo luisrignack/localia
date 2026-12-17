@@ -7,14 +7,18 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { config } from './config.ts';
+import { requestSerializer } from './logging.ts';
 import { securityPlugin } from './security.ts';
 import { HttpError } from './errors.ts';
 import authRoutes from './routes/auth.ts';
 import modelRoutes from './routes/models.ts';
 import conversationRoutes from './routes/conversations.ts';
+import assistantRoutes from './routes/assistants.ts';
 import adminRoutes from './routes/admin.ts';
 import documentRoutes from './routes/documents.ts';
 import attachmentRoutes from './routes/attachments.ts';
+import platformRoutes from './routes/platform.ts';
+import openaiRoutes from './routes/openai.ts';
 
 export async function buildApp(): Promise<FastifyInstance> {
   let https: { cert: Buffer; key: Buffer } | undefined;
@@ -31,6 +35,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   const options = {
     logger: {
       level: process.env.LOG_LEVEL ?? 'info',
+      // Nunca escribir en los logs el token de un enlace público.
+      serializers: { req: requestSerializer },
     },
     bodyLimit: config.maxBodyBytes,
     trustProxy: config.trustProxy,
@@ -41,18 +47,14 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // Fastify tipa distinto las instancias HTTP y HTTPS, pero el resto de la app
   // usa solo la interfaz común.
-  const app = (
-    https ? Fastify({ ...options, https }) : Fastify(options)
-  ) as FastifyInstance;
+  const app = (https ? Fastify({ ...options, https }) : Fastify(options)) as FastifyInstance;
 
   await app.register(fastifyCookie);
 
   // Los archivos subidos llegan como bytes en bruto; el límite de esa ruta
   // se define aparte porque supera el de una petición JSON normal.
-  app.addContentTypeParser(
-    'application/octet-stream',
-    { parseAs: 'buffer' },
-    (_req, body, done) => done(null, body)
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_req, body, done) =>
+    done(null, body),
   );
 
   securityPlugin(app);
@@ -100,8 +102,11 @@ export async function buildApp(): Promise<FastifyInstance> {
 
     const status = (err as { statusCode?: number }).statusCode;
     if (status && status >= 400 && status < 500) {
-      if (status === 429) return reply.code(429).send({ error: 'Demasiadas peticiones. Espera un momento.' });
-      return reply.code(status).send({ error: err instanceof Error ? err.message : 'Petición inválida' });
+      if (status === 429)
+        return reply.code(429).send({ error: 'Demasiadas peticiones. Espera un momento.' });
+      return reply
+        .code(status)
+        .send({ error: err instanceof Error ? err.message : 'Petición inválida' });
     }
 
     req.log.error(err);
@@ -124,12 +129,13 @@ export async function buildApp(): Promise<FastifyInstance> {
       prefix: '/',
       index: ['index.html'],
       cacheControl: false,
-      setHeaders: (res, filePath) => {
+      setHeaders: (reply, filePath) => {
         // Los assets de Vite llevan hash en el nombre; el HTML nunca se cachea.
+        // @fastify/static 10 entrega la FastifyReply, no el ServerResponse.
         if (/[\\/]assets[\\/]/.test(filePath)) {
-          res.setHeader('cache-control', 'public, max-age=31536000, immutable');
+          reply.header('cache-control', 'public, max-age=31536000, immutable');
         } else {
-          res.setHeader('cache-control', 'no-cache');
+          reply.header('cache-control', 'no-cache');
         }
       },
     });
@@ -138,9 +144,12 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authRoutes);
   await app.register(modelRoutes);
   await app.register(conversationRoutes);
+  await app.register(assistantRoutes);
   await app.register(adminRoutes);
   await app.register(documentRoutes);
   await app.register(attachmentRoutes);
+  await app.register(platformRoutes);
+  await app.register(openaiRoutes);
 
   return app;
 }

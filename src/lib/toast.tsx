@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 type ToastKind = 'error' | 'success' | 'info';
@@ -41,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       setToasts((current) => [...current.slice(-3), { id, kind, message }]);
       window.setTimeout(() => dismiss(id), kind === 'error' ? 6000 : 3500);
     },
-    [dismiss]
+    [dismiss],
   );
 
   const value = useMemo(() => ({ push }), [push]);

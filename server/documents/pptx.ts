@@ -129,14 +129,17 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
     fontFace: 'Aptos Display',
     valign: 'middle',
   });
-  cover.addText(`Presentación generada por IA Local de ETECSA${input.model ? ` · ${input.model}` : ''}`, {
-    x: 0.9,
-    y: 3.95,
-    w: 11.6,
-    h: 0.45,
-    fontSize: 14,
-    color: MUTED,
-  });
+  cover.addText(
+    `Presentación generada por IA Local de ETECSA${input.model ? ` · ${input.model}` : ''}`,
+    {
+      x: 0.9,
+      y: 3.95,
+      w: 11.6,
+      h: 0.45,
+      fontSize: 14,
+      color: MUTED,
+    },
+  );
   cover.addText(formattedDate, {
     x: 0.9,
     y: 4.4,
@@ -229,9 +232,7 @@ export async function buildPptx(input: PptxInput): Promise<Buffer> {
     if (repeatsCover && content.bullets.length === 0) return;
     if (!content.title && content.bullets.length === 0) return;
 
-    const slideTitle = repeatsCover
-      ? 'Introducción'
-      : content.title || title;
+    const slideTitle = repeatsCover ? 'Introducción' : content.title || title;
     if (!content.bullets.length) {
       addContentSlide({ title: slideTitle, bullets: [] });
       return;

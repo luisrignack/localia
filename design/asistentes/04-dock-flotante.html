@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idea 04 · Dock flotante sobre el compositor</title>
+    <link rel="stylesheet" href="assets/mock.css" />
+    <style>
+      /* Idea 04: dock flotante de cuadrados redondeados, siempre a mano junto al compositor. */
+      .dock-wrap {
+        flex: none;
+        display: flex;
+        justify-content: center;
+        padding: 8px 24px 2px;
+      }
+      .assistant-dock {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 6px;
+        border-radius: 22px;
+        border: 1px solid #ecd5bf;
+        background: rgb(255 250 243 / 0.86);
+        backdrop-filter: blur(14px);
+        box-shadow:
+          0 20px 38px -24px #7e421f,
+          inset 0 1px 0 rgb(255 255 255 / 0.7);
+      }
+      .dock-label {
+        padding: 0 8px 0 7px;
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: #a68a72;
+        white-space: nowrap;
+      }
+      .dock-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 46px;
+        height: 46px;
+        padding: 0;
+        border: 0;
+        border-radius: 16px;
+        background: transparent;
+        cursor: pointer;
+        transition:
+          background 0.16s ease,
+          transform 0.16s ease;
+      }
+      .dock-btn:hover {
+        background: #fff3e5;
+        transform: translateY(-2px);
+      }
+      .dock-btn .tile {
+        width: 38px;
+        height: 38px;
+        border-radius: 13px;
+      }
+      .dock-btn .tile svg {
+        width: 18px;
+        height: 18px;
+      }
+      .dock-btn.is-active {
+        background: #fff6eb;
+        box-shadow: inset 0 0 0 1px #ecd0b5;
+        transform: translateY(-2px);
+      }
+      .dock-btn.is-active::after {
+        content: '';
+        position: absolute;
+        bottom: 1px;
+        left: 50%;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: #c8613b;
+        transform: translateX(-50%);
+      }
+      .dock-btn.is-active .tile {
+        transform: rotate(-3deg);
+        box-shadow: 0 10px 18px -9px var(--t3, #a84420);
+      }
+      .dock-tip {
+        position: absolute;
+        left: 50%;
+        bottom: calc(100% + 10px);
+        transform: translate(-50%, 4px);
+        padding: 6px 10px;
+        border-radius: 10px;
+        background: #2f2119;
+        color: #fff5e8;
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 0.16s ease,
+          transform 0.16s ease;
+        box-shadow: 0 10px 22px -12px rgb(0 0 0 / 0.5);
+        z-index: 30;
+      }
+      .dock-btn:hover .dock-tip,
+      .dock-btn:focus-visible .dock-tip {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      .dock-sep {
+        width: 1px;
+        height: 24px;
+        margin: 0 4px;
+        background: #e8d5c0;
+      }
+      .dock-manage {
+        display: grid;
+        place-items: center;
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+        border: 1px dashed #dcc3ab;
+        background: transparent;
+        color: #9a7255;
+        cursor: pointer;
+        transition:
+          background 0.16s ease,
+          color 0.16s ease,
+          border-color 0.16s ease;
+      }
+      .dock-manage:hover {
+        background: #fff3e5;
+        border-color: #cba17f;
+        color: #7b4423;
+      }
+      .dock-manage svg {
+        width: 16px;
+        height: 16px;
+      }
+      .composer-wrap {
+        padding-top: 4px;
+      }
+      .composer-chip-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+        padding-left: 2px;
+      }
+      .composer-chip-row .chip {
+        background: #fffaf3;
+        box-shadow: 0 8px 18px -14px #8d4a24;
+      }
+      .composer-hint {
+        margin-left: auto;
+        font-size: 10.5px;
+        color: var(--w-faint);
+      }
+
+      .msg.assistant .bubble ul {
+        margin: 8px 0 0;
+        padding-left: 18px;
+      }
+      .msg.assistant .bubble li {
+        margin: 3px 0;
+      }
+
+      @media (max-width: 720px) {
+        .dock-wrap {
+          justify-content: flex-start;
+          padding: 8px 12px 2px;
+          overflow-x: auto;
+        }
+        .assistant-dock {
+          flex: none;
+        }
+        .dock-label {
+          display: none;
+        }
+        .composer-hint {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body class="mock-body">
+    <div class="demo-strip">
+      <a class="demo-back" href="index.html">← Todas las ideas</a>
+      <span class="demo-num">Idea 04</span>
+      <strong>Dock flotante sobre el compositor</strong>
+      <span class="demo-note"
+        >Barra de cristal cálida con los cuadrados redondeados, tooltip y cambio de asistente sin
+        salir de la conversación</span
+      >
+      <span class="demo-spacer"></span>
+      <span class="demo-palette" aria-hidden="true">
+        <i style="background: #c8613b"></i><i style="background: #e0a24e"></i
+        ><i style="background: #f2c391"></i><i style="background: #fcebdc"></i>
+      </span>
+    </div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="../../public/brand/etecsa-mark.png" alt="ETECSA" />
+          <div>
+            <span class="brand-title">IA Local</span>
+            <span class="brand-sub">ETECSA</span>
+          </div>
+        </div>
+        <div class="side-pad">
+          <button class="new-chat" type="button" data-action="new-chat">
+            <span data-icon="plus"></span> Nuevo chat
+          </button>
+        </div>
+        <div class="side-pad" style="padding-bottom: 2px">
+          <div class="side-search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Buscar conversaciones"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+        <nav class="history" aria-label="Historial de conversaciones">
+          <div class="hist-title">Hoy</div>
+          <button class="hist-item is-active" type="button">
+            <span class="mini-tile tile tone-k8s xs"><span data-icon="boxes"></span></span>
+            <span>Diagnóstico de pod en CrashLoopBackOff</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-tf xs"><span data-icon="layers"></span></span>
+            <span>Módulo de red en Terraform</span>
+          </button>
+          <div class="hist-title">Ayer</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Resumen del despliegue</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-obs xs"><span data-icon="activity"></span></span>
+            <span>Alerta de latencia en pagos</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-cicd xs"><span data-icon="branch"></span></span>
+            <span>Pipeline de release semanal</span>
+          </button>
+          <div class="hist-title">Esta semana</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Documentar API de inventario</span>
+          </button>
+        </nav>
+        <div class="side-foot">
+          <span class="avatar">LA</span>
+          <span style="flex: 1">ladmin</span>
+          <span class="badge-global">Admin</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <span class="topbar-title">Diagnóstico de pod en CrashLoopBackOff</span>
+          <span class="topbar-sub" style="margin-left: auto">Hoy · 17:55</span>
+          <span class="model-pill"><span class="status-dot"></span> gemma4:e2b-it-qat</span>
+        </header>
+
+        <div class="chat-scroll">
+          <div class="chat-inner">
+            <div class="msg user">
+              <div class="bubble">¿Cómo diagnostico un pod en CrashLoopBackOff?</div>
+            </div>
+            <div class="msg assistant">
+              <span class="tile sm tone-k8s msg-tile" data-active-tone
+                ><span data-icon="boxes" data-active-icon></span
+              ></span>
+              <div class="bubble">
+                <p>
+                  Empieza en <strong>solo lectura</strong> para separar el fallo de la aplicación
+                  del de configuración:
+                </p>
+                <div class="codeblock">
+                  kubectl get pods -n pagos kubectl describe pod api-7d9f -n pagos kubectl logs
+                  api-7d9f -n pagos --previous
+                </div>
+                <p>
+                  Si compartes la salida de <span class="inline-code">describe</span>, te ayudo a
+                  acotar la causa.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="dock-wrap">
+          <div class="assistant-dock" role="toolbar" aria-label="Cambiar de asistente">
+            <span class="dock-label">Asistentes</span>
+
+            <button
+              class="dock-btn js-assistant"
+              type="button"
+              data-assistant="general"
+              aria-pressed="false"
+              aria-label="Chat general"
+            >
+              <span class="tile tone-general"><span data-icon="message"></span></span>
+              <span class="dock-tip">Chat general</span>
+            </button>
+            <button
+              class="dock-btn js-assistant is-active"
+              type="button"
+              data-assistant="k8s"
+              aria-pressed="true"
+              aria-label="Experto en Kubernetes"
+            >
+              <span class="tile tone-k8s"><span data-icon="boxes"></span></span>
+              <span class="dock-tip">Experto en Kubernetes · Global</span>
+            </button>
+            <button
+              class="dock-btn js-assistant"
+              type="button"
+              data-assistant="tf"
+              aria-pressed="false"
+              aria-label="Terraform / IaC"
+            >
+              <span class="tile tone-tf"><span data-icon="layers"></span></span>
+              <span class="dock-tip">Terraform / IaC</span>
+            </button>
+            <button
+              class="dock-btn js-assistant"
+              type="button"
+              data-assistant="docker"
+              aria-pressed="false"
+              aria-label="Docker & Compose"
+            >
+              <span class="tile tone-docker"><span data-icon="container"></span></span>
+              <span class="dock-tip">Docker &amp; Compose</span>
+            </button>
+            <button
+              class="dock-btn js-assistant"
+              type="button"
+              data-assistant="cicd"
+              aria-pressed="false"
+              aria-label="CI/CD & Git"
+            >
+              <span class="tile tone-cicd"><span data-icon="branch"></span></span>
+              <span class="dock-tip">CI/CD &amp; Git</span>
+            </button>
+            <button
+              class="dock-btn js-assistant"
+              type="button"
+              data-assistant="obs"
+              aria-pressed="false"
+              aria-label="Observabilidad"
+            >
+              <span class="tile tone-obs"><span data-icon="activity"></span></span>
+              <span class="dock-tip">Observabilidad</span>
+            </button>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <button
+              class="dock-manage"
+              type="button"
+              data-action="manage"
+              title="Gestionar asistentes"
+              aria-label="Gestionar asistentes"
+            >
+              <span data-icon="settings"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <div class="composer-chip-row">
+              <span class="chip">
+                <span class="tile xs tone-k8s" data-active-tone
+                  ><span data-icon="boxes" data-active-icon></span
+                ></span>
+                <span data-active-name>Experto en Kubernetes</span>
+              </span>
+              <span class="composer-hint">Pasa el puntero por el dock para ver cada rol</span>
+            </div>
+            <div class="composer">
+              <textarea
+                rows="1"
+                data-composer
+                data-active-placeholder
+                placeholder="Pregunta a Experto en Kubernetes…"
+                aria-label="Mensaje"
+              ></textarea>
+              <button class="send-btn" type="button" aria-label="Enviar" data-action="send">
+                <span data-icon="send"></span>
+              </button>
+            </div>
+            <p class="footnote">
+              Maqueta estática · El dock no tapa el historial ni el compositor.
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/mock.js"></script>
+  </body>
+</html>

@@ -7,17 +7,22 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 - **Identidad ETECSA** en el acceso, la cabecera, las tarjetas de inicio, los mensajes del asistente, los enlaces compartidos y los documentos generados. Incluye logotipo y favicon en `public/brand/`, con variantes para tema claro y oscuro.
 - **Streaming real** desde Ollama (NDJSON → SSE), con botón de detener y regenerar.
 - **Razonamiento visible**: los modelos con *thinking* muestran su proceso en un bloque plegable.
-- **Historial por usuario** en SQLite: búsqueda, fijado, renombrado, borrado y agrupación por fechas.
+- **Historial por usuario** en SQLite: búsqueda, fijado, renombrado, borrado y agrupación por fechas. Al cerrar sesión y volver a entrar se aterriza siempre en una conversación nueva; las anteriores siguen disponibles desde el historial.
+- **Asistentes reutilizables**: configuraciones de conversación guardadas (prompt, modelo, temperatura y contexto). Incluye los asistentes globales **Experto en Kubernetes**, **Docker**, **Linux**, **Python**, **Ansible**, **PHP** y **PostgreSQL**, cada uno con su icono y color inspirado en la tecnología; los administradores pueden publicar más asistentes globales. En las cuentas comunes los asistentes están **desactivados por defecto**: un administrador debe activarlos o desactivarlos por usuario desde **Usuarios y configuración**; mientras estén desactivados no se muestran ni se pueden usar por API. Los administradores siempre los tienen disponibles. Los asistentes nunca comparten conversaciones ni archivos, y respetan el modelo y el contexto máximos del rol. El administrador elige el estilo global de presentación (bandeja lateral, riel de iconos, bienvenida con tarjetas, dock, paleta con `Ctrl/⌘+K`, panel derecho o cinta sobre el compositor) desde **Usuarios y configuración**.
 - **Código resaltado** con Shiki (temas claro/oscuro), copia al portapapeles y lenguajes detectados automáticamente.
 - **Multiusuario** con roles `admin`/`user`. Las cuentas las crea un administrador; no hay registro abierto.
-- **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos, cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general.
+- **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos con caducidad deslizante, inactividad (8 h) y **límite absoluto** (30 días), cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general. El **doble factor (MFA TOTP)** para administradores está desactivado por defecto y puede activarse o desactivarse desde **Usuarios y configuración**; las cuentas desactivadas reciben el mismo error genérico que unas credenciales incorrectas.
 - **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, solo `gemma4*`). Al cambiar de modelo, el anterior se descarga de memoria si no hay generaciones en curso.
+- **Edición de mensajes**: desde el lápiz de cualquier mensaje propio se corrige el texto, se descartan los turnos posteriores y se regenera la respuesta.
+- **Citas de adjuntos**: cuando el modelo usa un archivo adjunto lo cita como `[Fuente: nombre]` y la respuesta muestra chips con las fuentes citadas.
+- **Panel de consumo** (administradores): respuestas, tokens de entrada/salida, tiempo total y desglose por usuario y modelo.
+- **API compatible con OpenAI**: tokens personales desde **Cuenta**, `Authorization: Bearer …`, `/v1/models` y `/v1/chat/completions` con streaming SSE.
 - **Exportación** de conversaciones a Markdown o JSON.
 - **Gestión desde el historial**: menú de tres puntos en cada conversación para renombrarla, fijarla arriba, compartirla o eliminarla.
-- **Enlaces públicos de solo lectura**: cada conversación puede compartirse con un enlace revocable. «Compartir por correo» abre el cliente de correo con asunto y mensaje listos para enviar, e incluye el enlace como hipervínculo HTML en Thunderbird.
+- **Enlaces públicos de solo lectura**: cada conversación puede compartirse con un enlace revocable e incluye las imágenes adjuntas. «Compartir por correo» abre el cliente de correo con asunto y mensaje listos para enviar, e incluye el enlace como hipervínculo HTML en Thunderbird.
 - **Sugerencias rotativas**: 60 tarjetas de inicio sobre Python, Rust, Kubernetes, Docker, Ansible, comandos Linux, IA, LLM, MCP y Skills. Cada entrada al sistema muestra un lote distinto y mantiene el mismo durante la navegación.
 - **Documentos descargables**: pide un informe o una presentación en lenguaje natural o usa los botones **Word** / **PowerPoint** del compositor. La respuesta se convierte en un `.docx` o `.pptx` profesional (portada, secciones, listas, tablas y numeración) y queda disponible en el historial para descargarla cuando quieras.
-- **Archivos adjuntos**: el botón **Adjuntar** del compositor acepta `.docx`, `.xlsx`, `.pdf` y texto (`.txt`, `.md`, `.csv`…). El servidor extrae el texto y el modelo responde sobre su contenido; si el archivo no cabe, la conversación amplía su ventana de contexto hasta el límite del modelo. Solo se guarda el texto extraído (máximo 200 000 caracteres por archivo, 15 MB de subida); el archivo original no se conserva. Un PDF escaneado (sin texto) se rechaza con un aviso claro.
+- **Archivos adjuntos**: el botón **Adjuntar** del compositor acepta `.docx`, `.xlsx`, `.pdf`, texto (`.txt`, `.md`, `.csv`…) e imágenes (`.png`, `.jpg`, `.webp`, `.gif`), hasta 5 por mensaje. De los documentos se guarda el texto extraído (máximo 200 000 caracteres y 15 MB por archivo) y el original no se conserva. Las imágenes (máximo 10 MB) se guardan en la base y se envían al modelo solo si tiene capacidad de visión; si el contenido no cabe, la conversación amplía su ventana de contexto hasta el límite del modelo o del rol. Un PDF escaneado (sin texto) se rechaza con un aviso claro.
 - **Interfaz responsive** con tema claro/oscuro y sin dependencias nativas.
 
 ## Requisitos
@@ -26,6 +31,8 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 - **Ollama** accesible desde el servidor (por defecto `http://127.0.0.1:11434`).
 - **OpenSSL** solo para generar los certificados autofirmados de desarrollo.
 - Opcional: Nginx o Caddy si prefieres terminar TLS en un proxy.
+
+Si buscas alternativas de modelos para CPU sin GPU, hay una lista de cuantizaciones GGUF en [`MODELOS-UNSLOTH-CPU-64GB.md`](MODELOS-UNSLOTH-CPU-64GB.md).
 
 ## Puesta en marcha
 
@@ -39,7 +46,7 @@ npm start                 # https://127.0.0.1:9443
 
 La app sirve HTTPS directamente en el puerto **9443** porque el 443 suele estar ocupado por otro servicio. El certificado lo emite una CA local (`certs/dev-ca.crt`): impórtala como autoridad de confianza en el navegador para evitar el aviso, o acepta el aviso la primera vez. `certs/` está ignorado por git.
 
-El servidor carga `.env` automáticamente; las variables ya definidas en el entorno tienen prioridad. La primera vez que abras la web se pedirá crear la cuenta de administrador. Después, ese administrador podrá crear más cuentas desde **Usuarios** en el menú de su perfil.
+El servidor carga `.env` automáticamente; las variables ya definidas en el entorno tienen prioridad. El alta inicial (`POST /api/setup`) solo se acepta desde localhost salvo que definas `SETUP_TOKEN`, en cuyo caso hay que enviar la cabecera `X-Setup-Token` (útil cuando el primer acceso pasa por Nginx). En el primer arranque, pulsa **Primer arranque** en la pantalla de acceso para crear la cuenta de administrador; a continuación se muestra un secreto TOTP (y su URI `otpauth://`) que hay que añadir a una aplicación de autenticación como Google Authenticator o FreeOTP antes de obtener la sesión. Después, ese administrador podrá crear más cuentas desde **Usuarios** en el menú de su perfil; cualquier cuenta ascendida a administrador deberá enrolar su propio TOTP al entrar.
 
 ### Desarrollo
 
@@ -88,11 +95,28 @@ En resumen: se construyen las imágenes y se descargan los modelos en una máqui
 | `OLLAMA_TIMEOUT_MS` | `10000` | Timeout de las consultas de modelos/versión. |
 | `MODEL_PATTERN` | `^gemma4` | Regex de los modelos visibles y aceptados. |
 | `UNLOAD_ON_MODEL_SWITCH` | `1` | Descarga el modelo anterior al cambiarlo en una conversación. |
+| `DEFAULT_USER_MODEL` | `gemma4:e2b-it-qat` | Modelo de los usuarios comunes si no hay otro guardado en la base. |
+| `DEFAULT_MODEL` | vacío | Fija el modelo de los usuarios comunes por entorno (tiene menos prioridad que la base). |
+| `MAX_USER_CONTEXT` | `32768` | Ventana de contexto máxima que puede elegir un usuario común. |
 | `COOKIE_SECURE` | `0` | `1` cuando se sirve por HTTPS. |
-| `SESSION_DAYS` | `30` | Vida de la sesión en días. |
+| `SETUP_TOKEN` | vacío | Si se define, `POST /api/setup` exige la cabecera `X-Setup-Token`. Sin él, el alta inicial solo se acepta desde localhost. |
+| `ENCRYPTED_VOLUME` | `0` | Ponlo en `1` cuando `DATA_DIR` esté en un volumen cifrado (LUKS/dm-crypt). En producción el arranque avisa si falta. |
+| `SESSION_DAYS` | `30` | Vida deslizante de la sesión en días. |
+| `SESSION_ABSOLUTE_DAYS` | `30` | Límite absoluto desde la creación de la sesión, aunque haya actividad. |
+| `SESSION_IDLE_HOURS` | `8` | Cierra la sesión tras este tiempo sin actividad. |
+| `MFA_CHALLENGE_MINUTES` | `5` | Minutos de validez del desafío TOTP tras validar la contraseña de un administrador. |
+| `LOGIN_MAX_FAILS` | `3` | Fallos de contraseña antes de bloquear una cuenta. |
+| `LOGIN_LOCK_MINUTES` | `15` | Minutos que dura el bloqueo automático. |
+| `SHARE_DAYS` | `30` | Días de validez de un enlace público. |
 | `TRUST_PROXY` | `0` | `1` si hay un proxy inverso de confianza. |
-| `MAX_BODY_BYTES` | `2097152` | Tamaño máximo del cuerpo de una petición. |
+| `MAX_BODY_BYTES` | `2097152` | Tamaño máximo del cuerpo de una petición JSON. |
 | `STREAM_TIMEOUT_MS` | `600000` | Corte máximo de una generación. |
+| `MAX_USER_STORAGE_MB` | `500` | Cuota de adjuntos por usuario en MB. |
+| `ATTACHMENT_RATE_LIMIT` | `20` | Subidas de adjuntos por minuto y usuario. |
+| `EXTRACT_TIMEOUT_MS` / `EXTRACT_MAX_MEMORY_MB` | `20000` / `256` | Límites del worker de extracción de documentos. |
+| `AUDIT_RETENTION_DAYS` | `365` | Días de auditoría que se conservan antes de podar. |
+| `LOGIN_ATTEMPTS_RETENTION_DAYS` | `30` | Días que se conservan los intentos de login ya resueltos. |
+| `ATTACHMENT_ORPHAN_HOURS` | `24` | Horas antes de borrar adjuntos que nunca se enviaron. |
 | `APP_NAME` | `IA Local` | Nombre mostrado en la interfaz. |
 | `LDAP_URL` | vacío | URL del directorio (`ldaps://…`). Si está definida, activa la autenticación LDAP. |
 | `LDAP_BIND_DN` / `LDAP_BIND_PASSWORD` | vacío | Cuenta de servicio para buscar usuarios. |
@@ -175,22 +199,40 @@ directorio no esté accesible; en ese caso los usuarios LDAP reciben un error
 
 - Las contraseñas se derivan con **scrypt** (N=16384, r=8, p=1) y sal aleatoria; nunca se guardan en claro.
 - El token de sesión es aleatorio de 256 bits; en la base de datos solo se almacena su SHA-256.
+- Las sesiones caducan por **inactividad** (`SESSION_IDLE_HOURS`, 8 h), por caducidad deslizante (`SESSION_DAYS`) y por un **límite absoluto** (`SESSION_ABSOLUTE_DAYS`, 30 días) que la renovación no puede superar. Cambiar contraseña, rol, desactivar la cuenta o restablecer MFA invalida las sesiones afectadas.
+- El **doble factor (TOTP)** para administradores es una opción de **Usuarios y configuración**, desactivada por defecto. Mientras está desactivado, los administradores inician sesión solo con contraseña. Al activarlo, los administradores deben verificar un código **TOTP** (6 dígitos, SHA-1, periodo 30 s, ventana ±1) tras la contraseña; quien aún no lo tenga enrolado deberá configurar su aplicación en el siguiente inicio de sesión antes de recibir la cookie de sesión. Al desactivarlo, la verificación TOTP deja de exigirse aunque la cuenta conserve su secreto. Otro administrador puede restablecer el MFA desde **Usuarios**.
+- Las cuentas desactivadas responden `401 Usuario o contraseña incorrectos`, el mismo mensaje que unas credenciales inválidas; el motivo real (`cuenta desactivada`) solo queda en el registro de auditoría.
 - El token CSRF se envía en una cookie legible y debe repetirse en la cabecera `X-CSRF-Token` en cada petición que muta estado.
 - Si el navegador envía `Origin`, debe coincidir con el `Host` de la petición.
 - El login está limitado a 10 intentos por minuto y por IP; el resto de la API a 600 peticiones por minuto.
+- `/api/status` sin sesión y `/api/health` devuelven únicamente `{ "ok": true }`: no exponen versión, estado de Ollama ni si ya existe administrador. La versión se consulta solo con sesión autenticada.
 - La CSP solo permite scripts propios; las imágenes remotas se bloquean también en el renderizado del Markdown.
 - Los modelos se filtran en el servidor: no basta con manipular el `<select>`.
 
 ## Datos y copias de seguridad
 
-Todo vive en `DATA_DIR/localia.db` (más `-wal` y `-shm` mientras el proceso está activo) y los documentos generados en `DATA_DIR/documents/`. Para una copia consistente:
+Todo vive en `DATA_DIR/localia.db` (más `-wal` y `-shm` mientras el proceso está activo): conversaciones, mensajes, texto extraído de documentos, imágenes adjuntas y auditoría. Los documentos generados se guardan en `DATA_DIR/documents/`. El borrado de un usuario o de una conversación elimina en cascada sus mensajes y también los archivos de sus documentos.
+
+### Cifrado en reposo y copias cifradas
+
+**Requisito de producción:** los datos en reposo (`localia.db`, `-wal`/`-shm`, adjuntos y documentos generados) deben estar cifrados. El SQLite integrado no activa SQLCipher, así que cifra el volumen/sistema de archivos donde vive `DATA_DIR` con LUKS2/dm-crypt (el kit offline incluye `deploy/offline/scripts/setup-encrypted-data.sh`) o usa una variante de SQLite con SQLCipher; después define `ENCRYPTED_VOLUME=1`. Sin esa variable el arranque en producción emite una advertencia. Las copias de seguridad se cifran siempre con **AES-256-GCM** mediante `server/backup.ts`:
 
 ```bash
-sqlite3 data/localia.db ".backup 'localia-$(date +%F).db'"
-cp -a data/documents "documentos-$(date +%F)"
+# Genera una clave de 32 bytes (permisos 600). Guárdala fuera de esta máquina.
+node server/backup.ts init-key --out /etc/localia/backup.key
+
+# Copia consistente con VACUUM INTO + documentos, cifrada y sin texto claro.
+BACKUP_KEY_FILE=/etc/localia/backup.key \
+  node server/backup.ts backup --data-dir data --out backups/localia-$(date +%F).lbackup
+
+# Restauración (detén antes el servicio; usa --force para sobrescribir).
+BACKUP_KEY_FILE=/etc/localia/backup.key \
+  node server/backup.ts restore --in backups/localia-$(date +%F).lbackup --data-dir data
 ```
 
-O detén el servicio y copia `DATA_DIR` completo. El borrado de un usuario o de una conversación elimina en cascada sus mensajes y también los archivos de sus documentos.
+El paquete `.lbackup` incluye cabecera mágica, IV aleatorio, etiqueta GCM y payload gzip; alterar el archivo o usar una clave incorrecta falla la autenticación. Rota las copias (por ejemplo 7 diarias, 4 semanales y 3 mensuales), guárdalas fuera de la VM y conserva la clave en un lugar distinto de las copias. Sin la clave no se pueden restaurar.
+
+En Docker, `deploy/offline/scripts/backup-encrypted.sh` hace la copia usando la imagen `localia`; en la VM aislada el volumen LUKS y los backups se detallan en [`deploy/offline/README.md`](deploy/offline/README.md). La copia sencilla con `sqlite3 .backup` o `tar` sigue sirviendo solo si el destino ya está cifrado y protegido.
 
 ## Docker
 
@@ -225,33 +267,87 @@ sudo systemctl enable --now localia
 
 ```bash
 npm run typecheck
+npm run lint
+npm run format:check
 npm test
+npm run test:coverage
+npm run build
+npm run test:e2e   # Playwright; usa Chrome del sistema si existe o instala Chromium
 ```
 
-Las pruebas cubren el flujo completo (alta de administrador, sesión, CSRF, permisos por usuario, historial, exportación, descarga de documentos, límites de login) y funciones unitarias de contraseñas, recorte de contexto, detección de documentos y generación real de `.docx`/`.pptx`. Usan un directorio temporal y no necesitan Ollama.
+Las pruebas cubren el flujo completo (alta de administrador con enrolamiento TOTP, login MFA, sesión y límite absoluto, CSRF, permisos por usuario, historial, exportación, descarga de documentos, límites de login, mensaje genérico de cuentas desactivadas, backups cifrados, extracción en worker, edición de mensajes, API OpenAI y panel de consumo) y funciones unitarias de contraseñas, recorte de contexto, detección de documentos y generación real de `.docx`/`.pptx`. Usan un directorio temporal y no necesitan Ollama. La prueba E2E (`e2e/flow.spec.ts`) levanta un Ollama simulado y recorre alta, MFA, adjunto, chat y descarga de Word.
+
+### Pruebas DAST y carga sobre staging
+
+Nunca las ejecutes contra producción. Prepara una instancia de staging aislada, con datos de prueba y TLS, y revisa la guía [`docs/SEGURIDAD-STAGING.md`](docs/SEGURIDAD-STAGING.md):
+
+```bash
+# Comprobaciones DAST no destructivas (status/health mínimos, cabeceras, CSRF, 401/403, login genérico)
+STAGING_URL=https://staging.local CONFIRM_STAGING=1 npm run dast:staging
+
+# Prueba de carga de adjuntos con un usuario común de staging
+TARGET_URL=https://staging.local LOAD_USER=carga LOAD_PASSWORD=... \
+  npm run load:attachments -- --requests 80 --concurrency 4 --size-kb 128 --max-p95-ms 3000
+```
 
 ## API
 
-Todas las rutas exigen sesión salvo `GET /api/status`, `GET /api/health`, `POST /api/setup` (solo la primera vez), `POST /api/auth/login` y `GET /api/shared/:token` (enlace público de solo lectura).
+Todas las rutas exigen sesión salvo `GET /api/status`, `GET /api/health`, `POST /api/setup` (solo la primera vez), `POST /api/auth/login`, `GET /api/shared/:token` y `GET /api/shared/:token/attachments/:id/content` (enlaces públicos de solo lectura).
 
 | Método | Ruta | Uso |
 | --- | --- | --- |
-| `GET` | `/api/status` | Estado de configuración y sesión. |
-| `POST` | `/api/setup` | Crea el primer administrador. |
-| `POST` | `/api/auth/login` / `/api/auth/logout` | Sesión. |
+| `GET` | `/api/status` | Sin sesión: `{ "ok": true }`. Con sesión: usuario, `appName` y versión de Ollama. |
+| `GET` | `/api/health` | Salud mínima: `{ "ok": true }`. |
+| `POST` | `/api/setup` | Crea el primer administrador y abre el desafío MFA de enrolamiento. |
+| `POST` | `/api/auth/login` | Valida contraseña; los administradores reciben un desafío MFA (`mfaRequired`) sin cookie de sesión. |
+| `POST` | `/api/auth/mfa/setup` | Devuelve `secret` y `otpauthUrl` de un enrolamiento pendiente. |
+| `POST` | `/api/auth/mfa/verify` | Verifica el código TOTP y emite la cookie de sesión. |
+| `POST` | `/api/auth/logout` | Cierra la sesión. |
 | `GET` | `/api/me` | Usuario actual. |
 | `POST` | `/api/me/password` | Cambia la contraseña e invalida otras sesiones. |
-| `GET` | `/api/models` | Modelos permitidos, estado y capacidades. |
+| `GET` | `/api/models` | Modelos permitidos, estado, capacidades y límite de contexto del rol. |
 | `GET/POST` | `/api/conversations` | Lista (con `?q=`) y crea conversaciones. |
 | `GET/PATCH/DELETE` | `/api/conversations/:id` | Detalle, ajustes y borrado. |
+| `PATCH` | `/api/conversations/:id/messages/:messageId` | Edita un mensaje del usuario y descarta los turnos posteriores. |
 | `GET` | `/api/conversations/:id/export?format=md\|json` | Exportación. |
 | `POST/DELETE` | `/api/conversations/:id/share` | Crea o revoca el enlace público de solo lectura. |
-| `GET` | `/api/shared/:token` | Lectura pública de una conversación compartida. |
-| `POST` | `/api/conversations/:id/messages` | Envía un mensaje o `{ "regenerate": true }` y devuelve SSE. Acepta `document: "docx" \| "pptx"`. |
+| `GET` | `/api/shared/:token` | Lectura pública de una conversación compartida (incluye metadatos de adjuntos). |
+| `GET` | `/api/shared/:token/attachments/:id/content` | Imagen de una conversación compartida. |
+| `POST` | `/api/conversations/:id/messages` | Envía un mensaje o `{ "regenerate": true }` y devuelve SSE. Acepta `document: "docx" \| "pptx"` y `attachmentIds`. |
+| `POST` | `/api/conversations/:id/messages/:messageId/document` | Convierte una respuesta existente en `.docx` o `.pptx`. |
+| `POST` | `/api/attachments?name=archivo` | Sube un documento o imagen (cuerpo binario). |
+| `GET` | `/api/attachments/:id/content` | Sirve una imagen al propietario autenticado. |
+| `DELETE` | `/api/attachments/:id` | Borra un adjunto pendiente o enviado. |
 | `GET` | `/api/documents/:id` | Descarga autenticada de un documento generado (solo su propietario). |
+| `GET/POST` | `/api/assistants` | Lista los asistentes visibles (solo si están activados para la cuenta), el estilo activo (`layout`) y el indicador `enabled`; permite crear asistentes. |
+| `GET/PATCH` | `/api/admin/settings/default-model` | Consulta o fija el modelo de los usuarios comunes (admin). |
+| `GET/PATCH` | `/api/admin/settings/assistant-layout` | Consulta o fija el estilo global de asistentes (`sidebar\|rail\|welcome\|dock\|command\|panel\|strip`, admin). |
+| `GET/PATCH` | `/api/admin/settings/admin-mfa` | Consulta o activa/desactiva el doble factor obligatorio para administradores (admin). |
 | `GET/POST` | `/api/admin/users` | Lista y crea usuarios (admin). |
+| `PATCH` | `/api/admin/users/:id/role` | Cambia el rol e invalida sesiones (admin). |
+| `PATCH` | `/api/admin/users/:id/disabled` | Activa o desactiva una cuenta (admin). |
+| `POST` | `/api/admin/users/:id/unlock` | Quita el bloqueo por fallos de login (admin). |
 | `POST` | `/api/admin/users/:id/password` | Restablece una contraseña (admin). |
+| `DELETE` | `/api/admin/users/:id/mfa` | Restablece el MFA de otro usuario y cierra sus sesiones (admin). |
+| `GET` | `/api/admin/audit?limit=N` | Últimos hechos de seguridad (admin). |
 | `DELETE` | `/api/admin/users/:id` | Elimina una cuenta (admin). |
+| `PATCH` | `/api/admin/users/:id/assistants` | Activa o desactiva los asistentes de un usuario común (admin). |
+| `GET` | `/api/admin/usage` | Consumo agregado de tokens y respuestas por usuario y modelo (admin). |
+| `GET/POST` | `/api/me/api-tokens` | Lista y crea tokens personales para la API compatible con OpenAI. |
+| `DELETE` | `/api/me/api-tokens/:id` | Revoca un token personal. |
+
+### API compatible con OpenAI
+
+Con un token personal creado en **Cuenta** se pueden usar las rutas compatibles con OpenAI sin cookies ni CSRF:
+
+```bash
+curl -H "Authorization: Bearer localia_…" http://localhost:3000/v1/models
+curl -H "Authorization: Bearer localia_…" -H "Content-Type: application/json" \
+  -d '{"model":"gemma4:e2b-it-qat","messages":[{"role":"user","content":"Hola"}],"stream":true}' \
+  http://localhost:3000/v1/chat/completions
+```
+
+Las peticiones quedan asociadas al usuario del token, guardan la conversación y cuentan en el panel de consumo. Los usuarios comunes solo pueden usar el modelo fijado por el administrador; los administradores necesitan MFA activado.
 
 Eventos SSE: `meta`, `thinking`, `token`, `done` y `error`. El evento `done` incluye `document` con los metadatos del archivo generado y `documentError` si la conversión falló.
 
@@ -276,7 +372,7 @@ deploy/            Ejemplos de Nginx y systemd
 - **`EADDRINUSE` al arrancar**: el puerto de `.env` o el 9443 de Vite está ocupado; cambia `PORT` y el `server.port` de `vite.config.ts`.
 - **El login se queda en bucle tras poner TLS**: activa `COOKIE_SECURE=1` solo cuando realmente sirvas por HTTPS.
 - **El streaming se corta detrás de un proxy**: desactiva el buffering y sube `proxy_read_timeout` (el ejemplo de Nginx ya lo hace).
-- **La base de datos crece**: las conversaciones no se borran solas; elimina las que no necesites desde la barra lateral.
+- **La base de datos crece**: las conversaciones no se borran solas; elimina las que no necesites desde la barra lateral. La auditoría, los intentos de login antiguos y los adjuntos huérfanos se podan solos según `AUDIT_RETENTION_DAYS`, `LOGIN_ATTEMPTS_RETENTION_DAYS` y `ATTACHMENT_ORPHAN_HOURS`.
 
 ## Licencia
 

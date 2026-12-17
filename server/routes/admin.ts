@@ -19,7 +19,12 @@ const passwordSchema = z.string().min(8, 'La contraseña debe tener al menos 8 c
 
 const idSchema = z.object({ id: z.string().min(8).max(64) });
 
-function auditAdmin(req: any, event: store.AuditEvent, target: { id?: string | null; username?: string | null } | null, detail?: string): void {
+function auditAdmin(
+  req: any,
+  event: store.AuditEvent,
+  target: { id?: string | null; username?: string | null } | null,
+  detail?: string,
+): void {
   store.audit({
     event,
     actorUserId: req.auth!.user.id,
@@ -47,6 +52,42 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
       auditAdmin(req, 'default_model_changed', null, `${previous} → ${model}`);
     }
     return { model };
+  });
+
+  // Estilo de presentación de los asistentes para todos los usuarios.
+  app.get('/api/admin/settings/assistant-layout', { preHandler: requireAdmin }, async () => {
+    return { layout: store.getAssistantLayout() };
+  });
+
+  app.patch('/api/admin/settings/assistant-layout', { preHandler: requireAdmin }, async (req) => {
+    const { layout } = z.object({ layout: z.enum(store.ASSISTANT_LAYOUTS) }).parse(req.body ?? {});
+    const previous = store.getAssistantLayout();
+    if (previous !== layout) {
+      store.setAssistantLayout(layout);
+      auditAdmin(req, 'assistant_layout_changed', null, `${previous} → ${layout}`);
+    }
+    return { layout };
+  });
+
+  // Doble factor (TOTP) obligatorio para administradores. Desactivado por
+  // defecto; el administrador lo activa o desactiva desde Usuarios.
+  app.get('/api/admin/settings/admin-mfa', { preHandler: requireAdmin }, async () => {
+    return { required: store.getAdminMfaRequired() };
+  });
+
+  app.patch('/api/admin/settings/admin-mfa', { preHandler: requireAdmin }, async (req) => {
+    const { required } = z.object({ required: z.boolean() }).parse(req.body ?? {});
+    const previous = store.getAdminMfaRequired();
+    if (previous !== required) {
+      store.setAdminMfaRequired(required);
+      auditAdmin(req, 'admin_mfa_changed', null, required ? 'activado' : 'desactivado');
+    }
+    return {
+      required,
+      // Al activarlo, quien no tenga TOTP deberá volver a iniciar sesión para
+      // enrolar su aplicación antes de seguir usando el panel de administración.
+      enrollmentRequired: required && !req.auth!.user.mfaEnabled,
+    };
   });
 
   app.get('/api/admin/users', { preHandler: requireAdmin }, async () => {
@@ -106,13 +147,36 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const target = store.getUserById(id);
     if (!target) throw notFound('Usuario no encontrado');
     if (target.role === role) return { user: target };
-    if (target.role === 'admin' && role === 'user' && store.countAdmins() <= 1) {
-      throw badRequest('Debe existir al menos un administrador');
+    if (
+      target.role === 'admin' &&
+      !target.disabled &&
+      role === 'user' &&
+      store.countAdmins() <= 1
+    ) {
+      throw badRequest('Debe existir al menos un administrador activo');
     }
 
     store.setRole(id, role);
     auditAdmin(req, 'role_changed', target, `rol ${role}`);
     return { user: store.getUserById(id)! };
+  });
+
+  // Activa o desactiva los asistentes para un usuario común. Por defecto están
+  // desactivados: solo ve y usa asistentes si un administrador se los asigna.
+  app.patch('/api/admin/users/:id/assistants', { preHandler: requireAdmin }, async (req) => {
+    const { id } = idSchema.parse(req.params);
+    const { enabled } = z.object({ enabled: z.boolean() }).parse(req.body ?? {});
+    const target = store.getUserById(id);
+    if (!target) throw notFound('Usuario no encontrado');
+    if (target.role === 'admin' && !enabled) {
+      throw badRequest('Los administradores siempre tienen los asistentes activados');
+    }
+    if (target.role !== 'admin' && target.assistantsEnabled === enabled) {
+      return { user: target };
+    }
+    const user = store.setUserAssistants(id, enabled);
+    auditAdmin(req, 'user_assistants_changed', target, enabled ? 'activado' : 'desactivado');
+    return { user: user! };
   });
 
   // Desactiva o reactiva una cuenta. Al desactivar se cierran todas sus
@@ -121,7 +185,8 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const { id } = idSchema.parse(req.params);
     const { disabled } = z.object({ disabled: z.boolean() }).parse(req.body ?? {});
 
-    if (id === req.auth!.user.id && disabled) throw badRequest('No puedes desactivar tu propia cuenta');
+    if (id === req.auth!.user.id && disabled)
+      throw badRequest('No puedes desactivar tu propia cuenta');
 
     const target = store.getUserById(id);
     if (!target) throw notFound('Usuario no encontrado');
@@ -145,9 +210,28 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     return { ok: true };
   });
 
+  // Restablece el segundo factor de una cuenta. Si el administrador pierde su
+  // dispositivo, otro administrador puede volver a forzar el enrolamiento.
+  app.delete('/api/admin/users/:id/mfa', { preHandler: requireAdmin }, async (req) => {
+    const { id } = idSchema.parse(req.params);
+    if (id === req.auth!.user.id) {
+      throw badRequest(
+        'No puedes restablecer tu propio MFA desde aquí; pide a otro administrador que lo haga',
+      );
+    }
+    const target = store.getUserById(id);
+    if (!target) throw notFound('Usuario no encontrado');
+    if (!target.mfaEnabled) return { user: target };
+    store.clearTotpSecret(id);
+    auditAdmin(req, 'mfa_reset', target);
+    return { user: store.getUserById(id)! };
+  });
+
   // Últimos hechos de seguridad. Solo administradores.
   app.get('/api/admin/audit', { preHandler: requireAdmin }, async (req) => {
-    const query = z.object({ limit: z.coerce.number().int().min(1).max(1000).optional() }).parse(req.query ?? {});
+    const query = z
+      .object({ limit: z.coerce.number().int().min(1).max(1000).optional() })
+      .parse(req.query ?? {});
     return { entries: store.listAudit(query.limit ?? 300) };
   });
 
@@ -158,8 +242,8 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
 
     const target = store.getUserById(id);
     if (!target) throw notFound('Usuario no encontrado');
-    if (target.role === 'admin' && store.countAdmins() <= 1) {
-      throw badRequest('Debe existir al menos un administrador');
+    if (target.role === 'admin' && !target.disabled && store.countAdmins() <= 1) {
+      throw badRequest('Debe existir al menos un administrador activo');
     }
 
     const documents = store.listDocumentsForUser(id);

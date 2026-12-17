@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idea 05 · Selector en cabecera con paleta de comandos</title>
+    <link rel="stylesheet" href="assets/mock.css" />
+    <style>
+      /* Idea 05: selector compacto en la cabecera + paleta centrada con cuadrados redondeados. */
+      .switcher {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 36px;
+        padding: 0 9px 0 4px;
+        border-radius: 12px;
+        border: 1px solid #e8d4be;
+        background: #fffaf3;
+        color: var(--w-ink);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          border-color 0.16s ease,
+          background 0.16s ease,
+          box-shadow 0.16s ease;
+        min-width: 0;
+      }
+      .switcher:hover {
+        border-color: #d9b696;
+        background: #fff4e7;
+      }
+      .switcher .tile {
+        width: 26px;
+        height: 26px;
+        border-radius: 9px;
+      }
+      .switcher .tile svg {
+        width: 14px;
+        height: 14px;
+      }
+      .switcher .name {
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .switcher .caret {
+        display: inline-flex;
+        color: var(--w-faint);
+      }
+      .switcher .caret svg {
+        width: 13px;
+        height: 13px;
+      }
+
+      .palette-layer {
+        position: fixed;
+        top: 42px;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 45;
+        display: none;
+        align-items: flex-start;
+        justify-content: center;
+        padding: 36px 16px 24px;
+        background: rgb(47 33 25 / 0.26);
+        backdrop-filter: blur(2px);
+        overflow-y: auto;
+      }
+      .palette-layer.is-open {
+        display: flex;
+        animation: fadeIn 0.18s ease;
+      }
+      .palette {
+        width: min(600px, 100%);
+        max-height: calc(100dvh - 110px);
+        overflow-y: auto;
+        padding: 14px;
+        border-radius: 24px;
+        border: 1px solid #ecd4bd;
+        background: #fffbf5;
+        box-shadow:
+          0 34px 70px -28px rgb(65 33 12 / 0.55),
+          inset 0 1px 0 #fff;
+        animation: popIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+      }
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+      @keyframes popIn {
+        from {
+          opacity: 0;
+          transform: translateY(-8px) scale(0.985);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      .palette-search {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 44px;
+        padding: 0 10px 0 13px;
+        border-radius: 15px;
+        border: 1px solid #ecd9c4;
+        background: #fffdf9;
+      }
+      .palette-search:focus-within {
+        border-color: #d9ad88;
+        box-shadow: 0 0 0 3px rgb(200 97 59 / 0.1);
+      }
+      .palette-search > span {
+        display: inline-flex;
+        color: #a37c5e;
+      }
+      .palette-search svg {
+        width: 16px;
+        height: 16px;
+      }
+      .palette-search input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        background: transparent;
+        outline: none;
+        color: var(--w-ink);
+        font-size: 13px;
+        font-family: inherit;
+      }
+      .palette-search input::placeholder {
+        color: #a99685;
+      }
+      .kbd {
+        padding: 2px 6px;
+        border-radius: 6px;
+        border: 1px solid #ead8c4;
+        background: #fbf2e6;
+        color: #97785f;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .palette-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 4px 8px;
+      }
+      .palette-head span {
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: #a58a73;
+      }
+      .palette-head button {
+        border: 0;
+        background: transparent;
+        color: #a3542c;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .palette-head button:hover {
+        text-decoration: underline;
+      }
+
+      .palette-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .pop-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 11px;
+        border-radius: 16px;
+        border: 1px solid #f0e0cf;
+        background: #fffdf9;
+        text-align: left;
+        cursor: pointer;
+        transition:
+          transform 0.15s ease,
+          border-color 0.15s ease,
+          background 0.15s ease,
+          box-shadow 0.15s ease;
+      }
+      .pop-item:hover {
+        transform: translateY(-1px);
+        border-color: #dfb999;
+        background: #fff8ef;
+        box-shadow: 0 12px 22px -20px #8d4a24;
+      }
+      .pop-item .tile {
+        width: 38px;
+        height: 38px;
+        border-radius: 13px;
+      }
+      .pop-item .tile svg {
+        width: 18px;
+        height: 18px;
+      }
+      .pop-item .copy {
+        min-width: 0;
+        flex: 1;
+      }
+      .pop-item h3 {
+        margin: 0 0 1px;
+        font-size: 12.5px;
+        font-weight: 650;
+        letter-spacing: -0.005em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pop-item p {
+        margin: 0;
+        font-size: 10.5px;
+        line-height: 1.35;
+        color: var(--w-soft);
+        overflow: hidden;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+      .pop-item .mark {
+        width: 20px;
+        height: 20px;
+        flex: none;
+        display: grid;
+        place-items: center;
+        border-radius: 7px;
+        color: transparent;
+      }
+      .pop-item .mark svg {
+        width: 12px;
+        height: 12px;
+      }
+      .pop-item.is-active {
+        border-color: #cf7b52;
+        background: linear-gradient(155deg, #fff9f1, #fbe8d5);
+        box-shadow: inset 0 0 0 1px rgb(207 123 82 / 0.16);
+      }
+      .pop-item.is-active .mark {
+        background: #c8613b;
+        color: #fff8ef;
+      }
+      .pop-item.general {
+        grid-column: 1 / -1;
+        margin-bottom: 2px;
+        background: #fffaf4;
+      }
+      .pop-item.general .tile {
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+      }
+      .palette-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 4px 2px;
+        font-size: 10.5px;
+        color: #9b8776;
+      }
+      .palette-foot .spacer {
+        flex: 1;
+      }
+
+      @media (max-width: 720px) {
+        .palette-grid {
+          grid-template-columns: 1fr;
+        }
+        .pop-item.general {
+          grid-column: auto;
+        }
+        .palette-layer {
+          padding: 18px 10px 20px;
+        }
+        .palette {
+          border-radius: 20px;
+        }
+        .switcher .name {
+          max-width: 140px;
+        }
+      }
+    </style>
+  </head>
+  <body class="mock-body">
+    <div class="demo-strip">
+      <a class="demo-back" href="index.html">← Todas las ideas</a>
+      <span class="demo-num">Idea 05</span>
+      <strong>Selector en cabecera + paleta de comandos</strong>
+      <span class="demo-note"
+        >Botón compacto con cuadrado redondeado; al pulsar se abre una paleta centrada con búsqueda
+        y rejilla de roles</span
+      >
+      <span class="demo-spacer"></span>
+      <span class="demo-palette" aria-hidden="true">
+        <i style="background: #c8613b"></i><i style="background: #e0a24e"></i
+        ><i style="background: #f2c391"></i><i style="background: #fcebdc"></i>
+      </span>
+    </div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="../../public/brand/etecsa-mark.png" alt="ETECSA" />
+          <div>
+            <span class="brand-title">IA Local</span>
+            <span class="brand-sub">ETECSA</span>
+          </div>
+        </div>
+        <div class="side-pad">
+          <button class="new-chat" type="button" data-action="new-chat">
+            <span data-icon="plus"></span> Nuevo chat
+          </button>
+        </div>
+        <div class="side-pad" style="padding-bottom: 2px">
+          <div class="side-search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Buscar conversaciones"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+        <nav class="history" aria-label="Historial de conversaciones">
+          <div class="hist-title">Hoy</div>
+          <button class="hist-item is-active" type="button">
+            <span class="mini-tile tile tone-k8s xs"><span data-icon="boxes"></span></span>
+            <span>Diagnóstico de pod en CrashLoopBackOff</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-tf xs"><span data-icon="layers"></span></span>
+            <span>Módulo de red en Terraform</span>
+          </button>
+          <div class="hist-title">Ayer</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Resumen del despliegue</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-arch xs"><span data-icon="code"></span></span>
+            <span>Revisar acoplamiento del módulo de pagos</span>
+          </button>
+        </nav>
+        <div class="side-foot">
+          <span class="avatar">LA</span>
+          <span style="flex: 1">ladmin</span>
+          <span class="badge-global">Admin</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <button
+            class="switcher"
+            type="button"
+            data-toggle="assistantPalette"
+            data-open="true"
+            aria-expanded="true"
+            aria-controls="assistantPalette"
+          >
+            <span class="tile tone-k8s" data-active-tone
+              ><span data-icon="boxes" data-active-icon></span
+            ></span>
+            <span class="name" data-active-name>Experto en Kubernetes</span>
+            <span class="caret" data-icon="chevron"></span>
+          </button>
+          <span class="topbar-sub" style="margin-left: auto">Hoy · 17:55</span>
+          <span class="model-pill"><span class="status-dot"></span> gemma4:e2b-it-qat</span>
+        </header>
+
+        <div class="chat-scroll">
+          <div class="chat-inner">
+            <div class="msg user">
+              <div class="bubble">¿Cómo diagnostico un pod en CrashLoopBackOff?</div>
+            </div>
+            <div class="msg assistant">
+              <span class="tile sm tone-k8s msg-tile" data-active-tone
+                ><span data-icon="boxes" data-active-icon></span
+              ></span>
+              <div class="bubble">
+                <p>Empieza en <strong>solo lectura</strong>:</p>
+                <div class="codeblock">
+                  kubectl get pods -n pagos kubectl describe pod api-7d9f -n pagos kubectl logs
+                  api-7d9f -n pagos --previous
+                </div>
+                <p>
+                  Si compartes la salida de <span class="inline-code">describe</span>, te ayudo a
+                  acotar la causa.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <div class="composer" style="margin-top: 0">
+              <textarea
+                rows="1"
+                data-composer
+                data-active-placeholder
+                placeholder="Pregunta a Experto en Kubernetes…"
+                aria-label="Mensaje"
+              ></textarea>
+              <button class="send-btn" type="button" aria-label="Enviar" data-action="send">
+                <span data-icon="send"></span>
+              </button>
+            </div>
+            <p class="footnote">
+              Maqueta estática · La paleta también responde a Ctrl/Cmd + K en la aplicación real.
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div class="palette-layer is-open" id="assistantPalette" data-backdrop role="presentation">
+      <section class="palette" role="dialog" aria-modal="true" aria-label="Elegir asistente">
+        <label class="palette-search">
+          <span data-icon="search"></span>
+          <input
+            type="search"
+            placeholder="Buscar por nombre o especialidad…"
+            aria-label="Buscar asistente"
+            autofocus
+          />
+          <span class="kbd">Esc</span>
+        </label>
+
+        <div class="palette-head">
+          <span>Elige un asistente</span>
+          <button type="button" data-action="manage">Gestionar asistentes</button>
+        </div>
+
+        <div class="palette-grid">
+          <button
+            class="pop-item general js-assistant"
+            type="button"
+            data-assistant="general"
+            aria-pressed="false"
+          >
+            <span class="tile tone-general"><span data-icon="message"></span></span>
+            <span class="copy">
+              <h3>Chat general</h3>
+              <p>Sin rol ni instrucciones predefinidas; control total de la conversación.</p>
+            </span>
+            <span class="mark"><span data-icon="check"></span></span>
+          </button>
+
+          <button
+            class="pop-item js-assistant is-active"
+            type="button"
+            data-assistant="k8s"
+            aria-pressed="true"
+          >
+            <span class="tile tone-k8s"><span data-icon="boxes"></span></span>
+            <span class="copy">
+              <h3>Experto en Kubernetes</h3>
+              <p>SRE, diagnóstico con comandos de solo lectura y YAML completos.</p>
+            </span>
+            <span class="mark"><span data-icon="check"></span></span>
+          </button>
+
+          <button
+            class="pop-item js-assistant"
+            type="button"
+            data-assistant="tf"
+            aria-pressed="false"
+          >
+            <span class="tile tone-tf"><span data-icon="layers"></span></span>
+            <span class="copy">
+              <h3>Terraform / IaC</h3>
+              <p>Módulos, estado y planes revisados antes de aplicar.</p>
+            </span>
+            <span class="mark"><span data-icon="check"></span></span>
+          </button>
+
+          <button
+            class="pop-item js-assistant"
+            type="button"
+            data-assistant="docker"
+            aria-pressed="false"
+          >
+            <span class="tile tone-docker"><span data-icon="container"></span></span>
+            <span class="copy">
+              <h3>Docker &amp; Compose</h3>
+              <p>Dockerfiles mínimos, redes, volúmenes y diagnóstico.</p>
+            </span>
+            <span class="mark"><span data-icon="check"></span></span>
+          </button>
+
+          <button
+            class="pop-item js-assistant"
+            type="button"
+            data-assistant="cicd"
+            aria-pressed="false"
+          >
+            <span class="tile tone-cicd"><span data-icon="branch"></span></span>
+            <span class="copy">
+              <h3>CI/CD &amp; Git</h3>
+              <p>Pipelines, releases y estrategia de ramas.</p>
+            </span>
+            <span class="mark"><span data-icon="check"></span></span>
+          </button>
+
+          <button
+            class="pop-item js-assistant"
+            type="button"
+            data-assistant="obs"
+            aria-pressed="false"
+          >
+            <span class="tile tone-obs"><span data-icon="activity"></span></span>
+            <span class="copy">
+              <h3>Observabilidad</h3>
+              <p>PromQL, alertas accionables y trazas correlacionadas.</p>
+            </span>
+            <span class="mark"><span data-icon="check"></span></span>
+          </button>
+
+          <button
+            class="pop-item js-assistant"
+            type="button"
+            data-assistant="arch"
+            aria-pressed="false"
+          >
+            <span class="tile tone-arch"><span data-icon="code"></span></span>
+            <span class="copy">
+              <h3>Arquitecto de software</h3>
+              <p>Diseño, trade-offs y revisión de código con criterio.</p>
+            </span>
+            <span class="mark"><span data-icon="check"></span></span>
+          </button>
+        </div>
+
+        <div class="palette-foot">
+          <span>Los asistentes comparten configuración, nunca conversaciones.</span>
+          <span class="spacer"></span>
+          <span class="kbd">Ctrl K</span>
+        </div>
+      </section>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/mock.js"></script>
+  </body>
+</html>

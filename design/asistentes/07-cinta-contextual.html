@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idea 07 · Cinta contextual sobre el compositor</title>
+    <link rel="stylesheet" href="assets/mock.css" />
+    <style>
+      /* Idea 07: cinta horizontal cálida justo encima del compositor. */
+      .strip-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 4px 6px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: #a68a72;
+      }
+      .strip-head .line {
+        flex: 1;
+        height: 1px;
+        background: #ebd8c3;
+      }
+      .strip-head .soft {
+        font-weight: 500;
+        letter-spacing: 0.01em;
+        text-transform: none;
+        font-size: 10.5px;
+        color: #b19c89;
+      }
+      .assistant-strip {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px;
+        border-radius: 18px;
+        border: 1px solid #f0d4b8;
+        background: linear-gradient(95deg, #fff4e6, #fbe6d1 60%, #f9ddc4);
+        box-shadow:
+          inset 0 1px 0 rgb(255 255 255 / 0.75),
+          0 14px 26px -24px #8d4a24;
+        overflow-x: auto;
+        scrollbar-width: none;
+        margin-bottom: 9px;
+      }
+      .assistant-strip::-webkit-scrollbar {
+        display: none;
+      }
+      .strip-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        flex: none;
+        height: 36px;
+        padding: 0 11px 0 4px;
+        border-radius: 12px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #6e503a;
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          border-color 0.15s ease,
+          color 0.15s ease,
+          box-shadow 0.15s ease,
+          transform 0.15s ease;
+      }
+      .strip-btn:hover {
+        background: rgb(255 253 249 / 0.62);
+        color: #452e1f;
+        transform: translateY(-1px);
+      }
+      .strip-btn .tile {
+        width: 28px;
+        height: 28px;
+        border-radius: 10px;
+      }
+      .strip-btn .tile svg {
+        width: 14px;
+        height: 14px;
+      }
+      .strip-btn.is-active {
+        background: #fffdf9;
+        border-color: #dca17c;
+        color: #35241a;
+        box-shadow:
+          0 10px 18px -14px #a84420,
+          inset 0 0 0 1px rgb(220 161 124 / 0.16);
+      }
+      .strip-btn.is-active .tile {
+        transform: rotate(-2deg);
+      }
+      .strip-btn.is-active::after {
+        content: '';
+        width: 5px;
+        height: 5px;
+        margin-left: 1px;
+        border-radius: 50%;
+        background: #c8613b;
+        flex: none;
+      }
+      .strip-sep {
+        width: 1px;
+        height: 22px;
+        flex: none;
+        margin: 0 3px;
+        background: #e4cbb3;
+      }
+      .strip-manage {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        flex: none;
+        border-radius: 12px;
+        border: 1px dashed #d0ae90;
+        background: rgb(255 253 249 / 0.4);
+        color: #916447;
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          border-color 0.15s ease,
+          color 0.15s ease;
+      }
+      .strip-manage:hover {
+        background: #fffdf9;
+        border-color: #bb8f6b;
+        color: #6f3e20;
+      }
+      .strip-manage svg {
+        width: 15px;
+        height: 15px;
+      }
+      .composer-wrap {
+        padding-top: 6px;
+      }
+      .chat-inner,
+      .composer-box,
+      .footnote {
+        width: min(100%, 760px);
+      }
+
+      .msg.assistant .bubble ul {
+        margin: 8px 0 0;
+        padding-left: 18px;
+      }
+      .msg.assistant .bubble li {
+        margin: 3px 0;
+      }
+      .topbar-assistant {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 3px 9px 3px 4px;
+        border-radius: 999px;
+        border: 1px solid #ecd6c0;
+        background: #fffaf3;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--w-soft);
+      }
+      .topbar-assistant .tile {
+        width: 22px;
+        height: 22px;
+        border-radius: 8px;
+      }
+      .topbar-assistant .tile svg {
+        width: 12px;
+        height: 12px;
+      }
+
+      @media (max-width: 720px) {
+        .strip-head .soft {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body class="mock-body">
+    <div class="demo-strip">
+      <a class="demo-back" href="index.html">← Todas las ideas</a>
+      <span class="demo-num">Idea 07</span>
+      <strong>Cinta contextual sobre el compositor</strong>
+      <span class="demo-note"
+        >Chip de cuadrados redondeados en una cinta cálida, pegada al lugar donde escribes</span
+      >
+      <span class="demo-spacer"></span>
+      <span class="demo-palette" aria-hidden="true">
+        <i style="background: #c8613b"></i><i style="background: #e0a24e"></i
+        ><i style="background: #f2c391"></i><i style="background: #fcebdc"></i>
+      </span>
+    </div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="../../public/brand/etecsa-mark.png" alt="ETECSA" />
+          <div>
+            <span class="brand-title">IA Local</span>
+            <span class="brand-sub">ETECSA</span>
+          </div>
+        </div>
+        <div class="side-pad">
+          <button class="new-chat" type="button" data-action="new-chat">
+            <span data-icon="plus"></span> Nuevo chat
+          </button>
+        </div>
+        <div class="side-pad" style="padding-bottom: 2px">
+          <div class="side-search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Buscar conversaciones"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+        <nav class="history" aria-label="Historial de conversaciones">
+          <div class="hist-title">Hoy</div>
+          <button class="hist-item is-active" type="button">
+            <span class="mini-tile tile tone-k8s xs"><span data-icon="boxes"></span></span>
+            <span>Diagnóstico de pod en CrashLoopBackOff</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-tf xs"><span data-icon="layers"></span></span>
+            <span>Módulo de red en Terraform</span>
+          </button>
+          <div class="hist-title">Ayer</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Resumen del despliegue</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-arch xs"><span data-icon="code"></span></span>
+            <span>Revisar acoplamiento del módulo de pagos</span>
+          </button>
+        </nav>
+        <div class="side-foot">
+          <span class="avatar">LA</span>
+          <span style="flex: 1">ladmin</span>
+          <span class="badge-global">Admin</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <span class="topbar-title">Diagnóstico de pod en CrashLoopBackOff</span>
+          <span class="topbar-assistant">
+            <span class="tile tone-k8s" data-active-tone
+              ><span data-icon="boxes" data-active-icon></span
+            ></span>
+            <span data-active-name>Experto en Kubernetes</span>
+          </span>
+          <span class="topbar-sub" style="margin-left: auto">Hoy · 17:55</span>
+          <span class="model-pill"><span class="status-dot"></span> gemma4:e2b-it-qat</span>
+        </header>
+
+        <div class="chat-scroll">
+          <div class="chat-inner">
+            <div class="msg user">
+              <div class="bubble">¿Cómo diagnostico un pod en CrashLoopBackOff?</div>
+            </div>
+            <div class="msg assistant">
+              <span class="tile sm tone-k8s msg-tile" data-active-tone
+                ><span data-icon="boxes" data-active-icon></span
+              ></span>
+              <div class="bubble">
+                <p>
+                  Empieza en <strong>solo lectura</strong> para separar el fallo de la aplicación
+                  del de configuración:
+                </p>
+                <div class="codeblock">
+                  kubectl get pods -n pagos kubectl describe pod api-7d9f -n pagos kubectl logs
+                  api-7d9f -n pagos --previous
+                </div>
+                <p>Qué mirar en cada uno:</p>
+                <ul>
+                  <li>
+                    <strong>describe</strong>: <span class="inline-code">Events</span>, código de
+                    salida y último estado.
+                  </li>
+                  <li><strong>logs --previous</strong>: el error que provocó el reinicio.</li>
+                  <li>
+                    <strong>get pods</strong>: si hay un
+                    <span class="inline-code">OOMKilled</span> o reinicios continuos.
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <div class="strip-head">
+              <span>Asistente para este mensaje</span>
+              <span class="line"></span>
+              <span class="soft">Cambia de rol sin salir del chat</span>
+            </div>
+            <div class="assistant-strip" role="toolbar" aria-label="Elegir asistente">
+              <button
+                class="strip-btn js-assistant"
+                type="button"
+                data-assistant="general"
+                aria-pressed="false"
+              >
+                <span class="tile tone-general"><span data-icon="message"></span></span>
+                Chat general
+              </button>
+              <button
+                class="strip-btn js-assistant is-active"
+                type="button"
+                data-assistant="k8s"
+                aria-pressed="true"
+              >
+                <span class="tile tone-k8s"><span data-icon="boxes"></span></span>
+                Kubernetes
+              </button>
+              <button
+                class="strip-btn js-assistant"
+                type="button"
+                data-assistant="tf"
+                aria-pressed="false"
+              >
+                <span class="tile tone-tf"><span data-icon="layers"></span></span>
+                Terraform
+              </button>
+              <button
+                class="strip-btn js-assistant"
+                type="button"
+                data-assistant="docker"
+                aria-pressed="false"
+              >
+                <span class="tile tone-docker"><span data-icon="container"></span></span>
+                Docker
+              </button>
+              <button
+                class="strip-btn js-assistant"
+                type="button"
+                data-assistant="cicd"
+                aria-pressed="false"
+              >
+                <span class="tile tone-cicd"><span data-icon="branch"></span></span>
+                CI/CD
+              </button>
+              <button
+                class="strip-btn js-assistant"
+                type="button"
+                data-assistant="obs"
+                aria-pressed="false"
+              >
+                <span class="tile tone-obs"><span data-icon="activity"></span></span>
+                Observabilidad
+              </button>
+              <span class="strip-sep" aria-hidden="true"></span>
+              <button
+                class="strip-manage"
+                type="button"
+                data-action="manage"
+                title="Gestionar asistentes"
+                aria-label="Gestionar asistentes"
+              >
+                <span data-icon="settings"></span>
+              </button>
+            </div>
+
+            <div class="composer">
+              <textarea
+                rows="1"
+                data-composer
+                data-active-placeholder
+                placeholder="Pregunta a Experto en Kubernetes…"
+                aria-label="Mensaje"
+              ></textarea>
+              <button class="send-btn" type="button" aria-label="Enviar" data-action="send">
+                <span data-icon="send"></span>
+              </button>
+            </div>
+            <p class="footnote">Maqueta estática · En móvil la cinta se desplaza en horizontal.</p>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/mock.js"></script>
+  </body>
+</html>

@@ -10,7 +10,10 @@ import (
 
 // runCommand ejecuta un comando del sistema en la carpeta de trabajo.
 // La confirmación ya ocurrió en el agente. Este es el paso más riesgoso:
-// por eso el agente pide confirmación y el comando corre en la carpeta.
+// corre con "sh -c" y NO está confinado a la carpeta (el comando puede leer
+// o escribir fuera de ella); la única barrera es la confirmación explícita
+// del usuario, que -yes desactiva. Para aislamiento real, ejecutar el CLI
+// dentro de un contenedor o sandbox.
 func (w *Workspace) runCommand(args map[string]any) (string, error) {
 	cmdStr := strings.TrimSpace(strArg(args, "command"))
 	if cmdStr == "" {

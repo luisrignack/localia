@@ -18,5 +18,5 @@ createRoot(document.getElementById('root')!).render(
         </BrowserRouter>
       </ToastProvider>
     </ThemeProvider>
-  </StrictMode>
+  </StrictMode>,
 );

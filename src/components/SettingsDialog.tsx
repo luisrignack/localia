@@ -9,6 +9,8 @@ interface Props {
   models: ModelInfo[];
   canChangeModel?: boolean;
   fixedModel?: string;
+  /** Límite de contexto para este rol; `undefined` = límite del modelo. */
+  maxContext?: number;
   onClose: () => void;
   onSave: (patch: {
     title: string;
@@ -21,7 +23,16 @@ interface Props {
 
 const CONTEXT_OPTIONS = [2048, 4096, 8192, 16384, 32768, 65536, 131072];
 
-export default function SettingsDialog({ open, conversation, models, canChangeModel = true, fixedModel, onClose, onSave }: Props) {
+export default function SettingsDialog({
+  open,
+  conversation,
+  models,
+  canChangeModel = true,
+  fixedModel,
+  maxContext,
+  onClose,
+  onSave,
+}: Props) {
   const [title, setTitle] = useState('');
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState(0.8);
@@ -34,16 +45,17 @@ export default function SettingsDialog({ open, conversation, models, canChangeMo
     setTitle(conversation.title);
     setSystemPrompt(conversation.systemPrompt);
     setTemperature(conversation.temperature);
-    setNumCtx(conversation.numCtx);
+    setNumCtx(Math.min(conversation.numCtx, maxContext ?? conversation.numCtx));
     setModel(canChangeModel ? conversation.model : fixedModel || conversation.model);
-  }, [open, conversation, canChangeModel, fixedModel]);
+  }, [open, conversation, canChangeModel, fixedModel, maxContext]);
 
   if (!conversation) return null;
 
   const selected = models.find((item) => item.name === model);
-  const maxContext = selected?.context ?? 131072;
-  const options = CONTEXT_OPTIONS.filter((value) => value <= maxContext);
-  if (!options.includes(numCtx) && numCtx <= maxContext) options.push(numCtx);
+  const modelContext = selected?.context ?? 131072;
+  const maxAllowed = Math.min(modelContext, maxContext ?? 131072);
+  const options = CONTEXT_OPTIONS.filter((value) => value <= maxAllowed);
+  if (!options.includes(numCtx) && numCtx <= maxAllowed) options.push(numCtx);
   options.sort((a, b) => a - b);
 
   const submit = async () => {
@@ -99,7 +111,11 @@ export default function SettingsDialog({ open, conversation, models, canChangeMo
         <div className="grid gap-4 sm:grid-cols-2">
           {canChangeModel ? (
             <Field label="Modelo">
-              <Select value={model} onChange={(event) => setModel(event.target.value)} disabled={models.length === 0}>
+              <Select
+                value={model}
+                onChange={(event) => setModel(event.target.value)}
+                disabled={models.length === 0}
+              >
                 {models.map((item) => (
                   <option key={item.name} value={item.name}>
                     {item.name}
@@ -109,7 +125,10 @@ export default function SettingsDialog({ open, conversation, models, canChangeMo
             </Field>
           ) : (
             <Field label="Modelo" hint="Asignado por el administrador">
-              <p className="flex h-9 items-center truncate rounded-sm border border-line bg-surface px-3 text-[13.5px] text-muted" title={fixedModel || model}>
+              <p
+                className="flex h-9 items-center truncate rounded-sm border border-line bg-surface px-3 text-[13.5px] text-muted"
+                title={fixedModel || model}
+              >
                 {fixedModel || model}
               </p>
             </Field>

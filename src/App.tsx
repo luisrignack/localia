@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { api, UNAUTHORIZED_EVENT } from './lib/api.ts';
 import type { User } from './lib/types.ts';
 import { nextPromptBatch, type PromptCard } from './lib/prompts.ts';
@@ -18,6 +18,7 @@ interface State {
 
 export default function App() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [state, setState] = useState<State>({
     loading: true,
     setup: false,
@@ -44,13 +45,13 @@ export default function App() {
   const load = useCallback(async () => {
     try {
       const status = await api.status();
-      const user = status.authenticated ? status.user : null;
+      const user = status.authenticated ? (status.user ?? null) : null;
       setState({
         loading: false,
-        setup: status.setupRequired,
+        setup: status.setupRequired ?? false,
         user,
-        appName: status.appName,
-        version: status.version,
+        appName: status.appName ?? 'IA Local',
+        version: status.version ?? null,
       });
       if (user) enter(user);
       else leave();
@@ -109,6 +110,9 @@ export default function App() {
           setAuthMessage('');
           setState((current) => ({ ...current, user, setup: false }));
           enter(user);
+          // Cada entrada al sistema aterriza en una conversación nueva; las
+          // anteriores siguen disponibles desde el historial.
+          navigate('/', { replace: true });
         }}
       />
     );
@@ -117,12 +121,19 @@ export default function App() {
   const logout = () => {
     setState((current) => ({ ...current, user: null }));
     leave();
+    navigate('/', { replace: true });
   };
 
   return (
     <Routes>
-      <Route path="/" element={<ChatPage user={state.user} prompts={prompts} onLogout={logout} />} />
-      <Route path="/c/:id" element={<ChatPage user={state.user} prompts={prompts} onLogout={logout} />} />
+      <Route
+        path="/"
+        element={<ChatPage user={state.user} prompts={prompts} onLogout={logout} />}
+      />
+      <Route
+        path="/c/:id"
+        element={<ChatPage user={state.user} prompts={prompts} onLogout={logout} />}
+      />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

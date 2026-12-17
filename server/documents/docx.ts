@@ -37,7 +37,7 @@ function runsToTextRuns(runs: Run[]): TextRun[] {
         italics: run.italic,
         font: run.code ? 'Consolas' : undefined,
         color: run.code ? ACCENT : undefined,
-      })
+      }),
   );
 }
 
@@ -72,9 +72,7 @@ function buildTable(block: Extract<DocBlock, { type: 'table' }>): Table | null {
     },
     rows: [
       new TableRow({ tableHeader: true, children: block.header.map((runs) => cell(runs, true)) }),
-      ...block.rows.map(
-        (row) => new TableRow({ children: row.map((runs) => cell(runs, false)) })
-      ),
+      ...block.rows.map((row) => new TableRow({ children: row.map((runs) => cell(runs, false)) })),
     ],
   });
 }
@@ -103,17 +101,16 @@ function blockToChildren(block: DocBlock): Array<Paragraph | Table> {
       ];
 
     case 'list':
-      return block.items.map((item, index) =>
-        new Paragraph({
-          spacing: { after: 70 },
-          ...(block.ordered
-            ? { indent: { left: 420, hanging: 240 } }
-            : { bullet: { level: 0 } }),
-          children: [
-            ...(block.ordered ? [new TextRun({ text: `${index + 1}. `, bold: true })] : []),
-            ...runsToTextRuns(item.runs),
-          ],
-        })
+      return block.items.map(
+        (item, index) =>
+          new Paragraph({
+            spacing: { after: 70 },
+            ...(block.ordered ? { indent: { left: 420, hanging: 240 } } : { bullet: { level: 0 } }),
+            children: [
+              ...(block.ordered ? [new TextRun({ text: `${index + 1}. `, bold: true })] : []),
+              ...runsToTextRuns(item.runs),
+            ],
+          }),
       );
 
     case 'table': {
@@ -130,7 +127,7 @@ function blockToChildren(block: DocBlock): Array<Paragraph | Table> {
               spacing: { before: 0, after: 0 },
               shading: { fill: 'F6F8FA' },
               children: [new TextRun({ text: line || ' ', font: 'Consolas', size: 18 })],
-            })
+            }),
         ),
         new Paragraph({ spacing: { after: 140 }, children: [] }),
       ];
@@ -150,7 +147,7 @@ function blockToChildren(block: DocBlock): Array<Paragraph | Table> {
                 italics: true,
                 font: run.code ? 'Consolas' : undefined,
                 color: MUTED,
-              })
+              }),
           ),
         }),
       ];
@@ -187,7 +184,9 @@ export async function buildDocx(input: DocxInput): Promise<Buffer> {
     }),
     new Paragraph({
       spacing: { before: 180 },
-      children: [new TextRun({ text: 'Documento generado por IA Local de ETECSA', size: 24, color: MUTED })],
+      children: [
+        new TextRun({ text: 'Documento generado por IA Local de ETECSA', size: 24, color: MUTED }),
+      ],
     }),
     new Paragraph({
       spacing: { before: 60 },

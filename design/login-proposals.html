@@ -1,0 +1,1706 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>IA Local · 10 propuestas de acceso</title>
+    <style>
+      :root {
+        --brand-blue: #083480;
+        --brand-navy: #000c42;
+        --brand-cyan: #00ccff;
+        --brand-white: #fff;
+        --brand-black: #000;
+        --brand-gray: #f4f5f7;
+        --c-canvas: #fff;
+        --c-surface: #fff;
+        --c-surface-2: #f4f5f7;
+        --c-surface-3: #e8edf5;
+        --c-ink: #000;
+        --c-ink-soft: #000c42;
+        --c-muted: #4a5a78;
+        --c-faint: #5f6f8a;
+        --c-line: #e4e8f0;
+        --c-line-strong: #cdd6e4;
+        --c-accent: #083480;
+        --c-accent-hover: #000c42;
+        --c-accent-soft: #e6f7fe;
+        --c-on-accent: #fff;
+        --c-cyan: #00ccff;
+        --c-danger: #b42318;
+        --radius: 7px;
+        --font-sans:
+          ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto,
+          'Helvetica Neue', Arial, sans-serif;
+        --font-mono:
+          ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+      }
+      [data-theme='dark'] {
+        --c-canvas: #14161b;
+        --c-surface: #1a1d24;
+        --c-surface-2: #20242c;
+        --c-surface-3: #272c36;
+        --c-ink: #e7e9ee;
+        --c-ink-soft: #cdd3dd;
+        --c-muted: #9aa3b1;
+        --c-faint: #7b8492;
+        --c-line: #272c35;
+        --c-line-strong: #38404d;
+        --c-accent: #8ab4f8;
+        --c-accent-hover: #aacbfa;
+        --c-accent-soft: #1e2635;
+        --c-on-accent: #12151a;
+        --c-cyan: #6aa9c9;
+        --c-danger: #e5867f;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        background: var(--c-surface-2);
+      }
+      body {
+        margin: 0;
+        background: var(--c-surface-2);
+        color: var(--c-ink);
+        font-family: var(--font-sans);
+        font-size: 15px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap {
+        max-width: 1240px;
+        margin: 0 auto;
+        padding: 48px 24px 96px;
+      }
+      .top {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        border-bottom: 1px solid var(--c-line-strong);
+        padding-bottom: 26px;
+        margin-bottom: 44px;
+      }
+      .top h1 {
+        margin: 0;
+        font-size: 30px;
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+        color: var(--c-ink-soft);
+      }
+      .top p {
+        margin: 10px 0 0;
+        max-width: 62ch;
+        font-size: 13.5px;
+        color: var(--c-muted);
+      }
+      .kicker {
+        display: inline-block;
+        margin-bottom: 10px;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--c-accent);
+      }
+      .theme {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 34px;
+        padding: 0 14px;
+        border: 1px solid var(--c-line-strong);
+        border-radius: 999px;
+        background: var(--c-surface);
+        color: var(--c-muted);
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .theme:hover {
+        color: var(--c-ink);
+        border-color: var(--c-faint);
+      }
+      .item {
+        margin: 0 0 60px;
+      }
+      .item-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 10px 14px;
+        margin-bottom: 6px;
+      }
+      .num {
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        color: var(--c-accent);
+      }
+      .title {
+        font-size: 19px;
+        font-weight: 600;
+        letter-spacing: -0.015em;
+        color: var(--c-ink-soft);
+      }
+      .tag {
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--c-accent);
+        background: var(--c-accent-soft);
+        border: 1px solid color-mix(in srgb, var(--c-accent) 22%, transparent);
+        padding: 1px 8px;
+        border-radius: 999px;
+      }
+      .desc {
+        margin: 4px 0 16px;
+        max-width: 78ch;
+        font-size: 13px;
+        color: var(--c-muted);
+      }
+      .screen {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid var(--c-line-strong);
+        border-radius: 18px;
+        background: var(--c-canvas);
+        min-height: 660px;
+        box-shadow:
+          0 1px 2px rgb(0 12 66/0.05),
+          0 30px 70px -50px rgb(0 12 66/0.45);
+      }
+      .foot {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 18px;
+        justify-content: space-between;
+        padding: 14px 22px;
+        font-size: 11.5px;
+        color: var(--c-faint);
+        border-top: 1px solid var(--c-line);
+      }
+
+      /* ---------- piezas comunes a las maquetas ---------- */
+      .screen .logo {
+        height: 30px;
+        width: auto;
+        display: block;
+      }
+      .logo-dark {
+        display: none;
+      }
+      [data-theme='dark'] .logo-light {
+        display: none;
+      }
+      [data-theme='dark'] .logo-dark {
+        display: block;
+      }
+      .screen .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        border: 1px solid var(--c-line-strong);
+        border-radius: 999px;
+        padding: 4px 10px;
+        font-size: 10.5px;
+        letter-spacing: 0.04em;
+        color: var(--c-faint);
+      }
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--c-cyan);
+        display: inline-block;
+      }
+      .dot.pulse {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-cyan) 60%, transparent);
+        animation: pulse 2.8s ease-out infinite;
+      }
+      @keyframes pulse {
+        0% {
+          box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-cyan) 55%, transparent);
+        }
+        70% {
+          box-shadow: 0 0 0 9px transparent;
+        }
+        100% {
+          box-shadow: 0 0 0 0 transparent;
+        }
+      }
+      .field {
+        display: block;
+        margin-top: 14px;
+      }
+      .field > span {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--c-muted);
+      }
+      .field > span small {
+        font-size: 10px;
+        font-weight: 400;
+        letter-spacing: 0.02em;
+        text-transform: none;
+        color: var(--c-faint);
+      }
+      .field input {
+        width: 100%;
+        height: 44px;
+        padding: 0 12px;
+        border: 1px solid var(--c-line);
+        border-radius: var(--radius);
+        background: var(--c-surface);
+        color: var(--c-ink);
+        font: inherit;
+        font-size: 13.5px;
+      }
+      .field input::placeholder {
+        color: var(--c-faint);
+      }
+      .field input:focus {
+        outline: none;
+        border-color: var(--c-cyan);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-cyan) 20%, transparent);
+      }
+      .btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        width: 100%;
+        height: 44px;
+        margin-top: 18px;
+        border: 0;
+        border-radius: var(--radius);
+        background: var(--c-accent);
+        color: var(--c-on-accent);
+        font: inherit;
+        font-size: 14px;
+        font-weight: 500;
+        cursor: pointer;
+        transition:
+          background 0.15s ease,
+          transform 0.15s ease;
+      }
+      .btn:hover {
+        background: var(--c-accent-hover);
+      }
+      .btn:active {
+        transform: translateY(1px);
+      }
+      .hint {
+        margin: 10px 0 0;
+        text-align: center;
+        font-size: 11.5px;
+        color: var(--c-faint);
+      }
+      .screen .foot {
+        border-top: 1px solid var(--c-line);
+      }
+
+      /* contexto oscuro dentro de paneles navy */
+      .on-dark {
+        --c-ink: #fff;
+        --c-ink-soft: #f3f7ff;
+        --c-muted: #a9b8d3;
+        --c-faint: #8092b2;
+        --c-surface: rgba(255, 255, 255, 0.055);
+        --c-line: rgba(255, 255, 255, 0.16);
+        --c-line-strong: rgba(255, 255, 255, 0.24);
+        --c-accent: #fff;
+        --c-accent-hover: #e8f6ff;
+        --c-on-accent: #000c42;
+        --c-cyan: #00ccff;
+        --c-accent-soft: rgba(0, 204, 255, 0.12);
+        --c-danger: #ffb4ad;
+        color: #fff;
+      }
+      .on-dark .field input {
+        background: rgba(255, 255, 255, 0.05);
+        color: #fff;
+        border-color: rgba(255, 255, 255, 0.18);
+      }
+      .on-dark .field input::placeholder {
+        color: #8ea0bd;
+      }
+      .on-dark .field > span {
+        color: #a9b8d3;
+      }
+      .on-dark .btn {
+        background: #fff;
+        color: #000c42;
+      }
+      .on-dark .btn:hover {
+        background: #e8f6ff;
+      }
+
+      /* ---------- 01 split institucional ---------- */
+      .s1 {
+        display: grid;
+        grid-template-columns: 1.08fr 0.92fr;
+        grid-template-rows: 1fr auto;
+        min-height: 660px;
+      }
+      .s1 .brand {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 36px 42px;
+        background:
+          radial-gradient(1200px 500px at 8% -10%, rgba(0, 204, 255, 0.16), transparent 60%),
+          linear-gradient(160deg, #0a3d92 0%, #083480 45%, #000c42 100%);
+        color: #fff;
+        overflow: hidden;
+      }
+      .s1 .brand:after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+        background-size: 44px 44px;
+        mask-image: linear-gradient(180deg, #000 30%, transparent 92%);
+      }
+      .s1 .brand > * {
+        position: relative;
+        z-index: 1;
+      }
+      .s1 h2 {
+        margin: 0;
+        font-size: 44px;
+        line-height: 1.04;
+        letter-spacing: -0.035em;
+        font-weight: 600;
+        max-width: 11ch;
+      }
+      .s1 h2 em {
+        font-style: normal;
+        color: #00ccff;
+      }
+      .s1 .rule {
+        display: block;
+        width: 46px;
+        height: 3px;
+        border-radius: 99px;
+        background: #00ccff;
+        margin: 22px 0;
+      }
+      .s1 .copy {
+        margin: 0;
+        max-width: 40ch;
+        font-size: 13.5px;
+        line-height: 1.7;
+        color: #cfe0f5;
+      }
+      .s1 .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: #9db4d6;
+      }
+      .s1 .form {
+        padding: 36px 42px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .s1 .form .inner {
+        width: 100%;
+        max-width: 340px;
+        margin: 0 auto;
+      }
+      .s1 .eyebrow {
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: var(--c-accent);
+      }
+      .s1 h3 {
+        margin: 8px 0 4px;
+        font-size: 24px;
+        letter-spacing: -0.025em;
+        color: var(--c-ink-soft);
+      }
+      .s1 .sub {
+        margin: 0;
+        font-size: 12.5px;
+        color: var(--c-muted);
+      }
+
+      /* ---------- 02 tarjeta centrada ---------- */
+      .s2 {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 48px 24px;
+        background: radial-gradient(
+          700px 380px at 50% 0%,
+          color-mix(in srgb, var(--c-cyan) 8%, transparent),
+          transparent 70%
+        );
+      }
+      .s2 .card {
+        width: 100%;
+        max-width: 392px;
+        background: var(--c-surface);
+        border: 1px solid var(--c-line-strong);
+        border-top: 3px solid var(--c-cyan);
+        border-radius: 14px;
+        padding: 34px 34px 28px;
+        box-shadow:
+          0 1px 2px rgb(0 12 66/0.06),
+          0 26px 60px -38px rgb(0 12 66/0.45);
+      }
+      .s2 .head {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 14px;
+      }
+      .s2 h3 {
+        margin: 6px 0 0;
+        font-size: 21px;
+        letter-spacing: -0.02em;
+        color: var(--c-ink-soft);
+      }
+      .s2 .sub {
+        margin: 4px 0 0;
+        font-size: 12.5px;
+        color: var(--c-muted);
+      }
+
+      /* ---------- 03 panel de red ---------- */
+      .s3 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        background: #050d24;
+        color: #fff;
+      }
+      .s3 .map {
+        position: relative;
+        overflow: hidden;
+        padding: 36px 40px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        background:
+          radial-gradient(600px 420px at 30% 30%, rgba(0, 80, 190, 0.5), transparent 70%), #050d24;
+      }
+      .s3 svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0.75;
+      }
+      .s3 .map > * {
+        position: relative;
+        z-index: 1;
+      }
+      .s3 h2 {
+        margin: 0;
+        font-size: 34px;
+        line-height: 1.1;
+        letter-spacing: -0.03em;
+        font-weight: 600;
+        max-width: 13ch;
+      }
+      .s3 h2 em {
+        font-style: normal;
+        color: #00ccff;
+      }
+      .s3 .status {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .s3 .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 5px 11px;
+        border: 1px solid rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.04);
+        font-size: 10.5px;
+        color: #c5d5ef;
+      }
+      .s3 .side {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px;
+      }
+      .s3 .glass {
+        width: 100%;
+        max-width: 352px;
+        padding: 30px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 16px;
+        background: rgba(10, 20, 44, 0.55);
+        backdrop-filter: blur(14px);
+      }
+      .s3 h3 {
+        margin: 0;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+      }
+      .s3 .sub {
+        margin: 6px 0 0;
+        font-size: 12.5px;
+        color: #a9b8d3;
+      }
+      .s3 .secure {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 16px;
+        font-size: 11px;
+        color: #8ea0bd;
+      }
+
+      /* ---------- 04 editorial suizo ---------- */
+      .s4 {
+        padding: 52px 56px 0;
+        min-height: 660px;
+        display: flex;
+        flex-direction: column;
+      }
+      .s4 .rule-top {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 3px;
+        background: var(--c-ink-soft);
+      }
+      .s4 .grid {
+        display: grid;
+        grid-template-columns: 1.05fr 0.95fr;
+        gap: 72px;
+        flex: 1;
+        align-items: center;
+        padding: 32px 0 40px;
+      }
+      .s4 h2 {
+        margin: 0;
+        font-size: 60px;
+        line-height: 0.98;
+        letter-spacing: -0.045em;
+        font-weight: 600;
+        color: var(--c-ink-soft);
+      }
+      .s4 h2 span {
+        color: var(--c-accent);
+      }
+      .s4 .lede {
+        margin: 22px 0 0;
+        max-width: 34ch;
+        font-size: 14px;
+        line-height: 1.65;
+        color: var(--c-muted);
+      }
+      .s4 .form-box {
+        border-top: 1px solid var(--c-ink-soft);
+        padding-top: 24px;
+      }
+      .s4 .field input {
+        height: 42px;
+        border: 0;
+        border-bottom: 1px solid var(--c-line-strong);
+        border-radius: 0;
+        background: transparent;
+        padding: 0 2px;
+      }
+      .s4 .field input:focus {
+        border-bottom-color: var(--c-cyan);
+        box-shadow: 0 1px 0 0 var(--c-cyan);
+      }
+      .s4 .btn {
+        margin-top: 24px;
+        border-radius: 0;
+        height: 46px;
+        letter-spacing: 0.02em;
+      }
+      .s4 .foot {
+        border-top: 1px solid var(--c-line-strong);
+        margin: 0 -56px;
+        padding-left: 56px;
+        padding-right: 56px;
+      }
+
+      /* ---------- 05 consola local ---------- */
+      .s5 {
+        background: #0b0e14;
+        color: #e6ebf5;
+        padding: 34px 40px 0;
+        min-height: 660px;
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+      .s5:before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.07) 1px, transparent 1px);
+        background-size: 22px 22px;
+        mask-image: radial-gradient(900px 480px at 20% 0%, #000, transparent 75%);
+      }
+      .s5 > * {
+        position: relative;
+      }
+      .s5 .bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        padding-bottom: 16px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: #8697b3;
+      }
+      .s5 .bar .lights {
+        display: flex;
+        gap: 6px;
+      }
+      .s5 .bar .lights i {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.16);
+      }
+      .s5 .main {
+        display: grid;
+        grid-template-columns: 1.1fr 0.9fr;
+        gap: 64px;
+        align-items: center;
+        flex: 1;
+        padding: 28px 0;
+      }
+      .s5 h2 {
+        margin: 0;
+        font-size: 40px;
+        line-height: 1.05;
+        letter-spacing: -0.035em;
+        font-weight: 500;
+        max-width: 16ch;
+      }
+      .s5 h2 b {
+        color: #00ccff;
+        font-weight: 500;
+      }
+      .s5 .cmd {
+        margin-top: 20px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        color: #8697b3;
+      }
+      .s5 .cmd i {
+        color: #00ccff;
+        font-style: normal;
+      }
+      .s5 .panel {
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        background: rgba(255, 255, 255, 0.03);
+        border-radius: 10px;
+        padding: 26px;
+      }
+      .s5 .panel .row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 0;
+        border-bottom: 1px dashed rgba(255, 255, 255, 0.1);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        color: #8697b3;
+      }
+      .s5 .panel .row:last-of-type {
+        border: 0;
+      }
+      .s5 .panel .row b {
+        color: #e6ebf5;
+        font-weight: 500;
+      }
+      .s5 .field > span {
+        font-family: var(--font-mono);
+        letter-spacing: 0.04em;
+        color: #8697b3;
+      }
+      .s5 .field input {
+        background: #0f141d;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e6ebf5;
+      }
+      .s5 .field input:focus {
+        border-color: #00ccff;
+        box-shadow: 0 0 0 3px rgba(0, 204, 255, 0.16);
+      }
+      .s5 .btn {
+        background: #00ccff;
+        color: #00122e;
+        font-weight: 600;
+      }
+      .s5 .btn:hover {
+        background: #4fdcff;
+      }
+      .s5 .hint {
+        color: #7b8aa6;
+      }
+      .s5 .foot {
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        margin: 0 -40px;
+        padding-left: 40px;
+        padding-right: 40px;
+        color: #6f7f9b;
+      }
+
+      /* ---------- 06 doble panel con prueba ---------- */
+      .s6 {
+        display: grid;
+        grid-template-columns: 0.95fr 1.05fr;
+        grid-template-rows: 1fr auto;
+        min-height: 660px;
+      }
+      .s6 .form {
+        padding: 40px 48px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+      }
+      .s6 .form .inner {
+        max-width: 330px;
+        width: 100%;
+        margin-left: auto;
+      }
+      .s6 .proof {
+        background: var(--c-surface-2);
+        border-left: 1px solid var(--c-line);
+        padding: 40px 48px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 0;
+      }
+      .s6 .quote {
+        margin: 0 0 26px;
+        font-size: 22px;
+        line-height: 1.35;
+        letter-spacing: -0.02em;
+        color: var(--c-ink-soft);
+      }
+      .s6 .quote span {
+        color: var(--c-accent);
+      }
+      .s6 .metric {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 13px 0;
+        border-top: 1px solid var(--c-line-strong);
+      }
+      .s6 .metric:last-of-type {
+        border-bottom: 1px solid var(--c-line-strong);
+      }
+      .s6 .metric b {
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        color: var(--c-ink-soft);
+      }
+      .s6 .metric span {
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--c-faint);
+      }
+      .s6 .proof .note {
+        margin: 16px 0 0;
+        font-size: 11.5px;
+        color: var(--c-faint);
+      }
+
+      /* ---------- 07 minimal estrecho ---------- */
+      .s7 {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 64px 24px 0;
+        min-height: 660px;
+      }
+      .s7 .mark {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+      }
+      .s7 .form {
+        width: 100%;
+        max-width: 318px;
+        margin-top: 40px;
+      }
+      .s7 h3 {
+        margin: 0 0 2px;
+        font-size: 20px;
+        letter-spacing: -0.02em;
+        text-align: center;
+        color: var(--c-ink-soft);
+      }
+      .s7 .sub {
+        margin: 0 0 8px;
+        font-size: 12.5px;
+        text-align: center;
+        color: var(--c-muted);
+      }
+      .s7 .btn {
+        margin-top: 22px;
+      }
+      .s7 .tagline {
+        margin: 16px 0 0;
+        font-size: 11px;
+        text-align: center;
+        color: var(--c-faint);
+      }
+
+      /* ---------- 08 orbe contenido ---------- */
+      .s8 {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 48px 24px;
+        background:
+          radial-gradient(
+            620px 460px at 72% 22%,
+            color-mix(in srgb, var(--c-accent) 10%, transparent),
+            transparent 62%
+          ),
+          radial-gradient(
+            520px 380px at 24% 82%,
+            color-mix(in srgb, var(--c-cyan) 14%, transparent),
+            transparent 65%
+          ),
+          var(--c-canvas);
+      }
+      .s8 .orb {
+        position: absolute;
+        right: 12%;
+        top: 16%;
+        width: 240px;
+        height: 240px;
+        border-radius: 50%;
+        border: 1px solid color-mix(in srgb, var(--c-cyan) 35%, transparent);
+        background: radial-gradient(
+          circle at 34% 30%,
+          color-mix(in srgb, var(--c-cyan) 28%, transparent),
+          transparent 65%
+        );
+        filter: blur(0.2px);
+        animation: float 9s ease-in-out infinite;
+      }
+      .s8 .orb:after {
+        content: '';
+        position: absolute;
+        inset: 34px;
+        border-radius: 50%;
+        border: 1px dashed color-mix(in srgb, var(--c-cyan) 28%, transparent);
+      }
+      @keyframes float {
+        0%,
+        100% {
+          transform: translateY(0);
+        }
+        50% {
+          transform: translateY(-10px);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .s8 .orb {
+          animation: none;
+        }
+      }
+      .s8 .card {
+        position: relative;
+        width: 100%;
+        max-width: 380px;
+        padding: 30px;
+        border: 1px solid var(--c-line-strong);
+        border-radius: 16px;
+        background: color-mix(in srgb, var(--c-surface) 88%, transparent);
+        backdrop-filter: blur(10px);
+        box-shadow:
+          0 1px 2px rgb(0 12 66/0.05),
+          0 28px 60px -34px rgb(0 12 66/0.4);
+      }
+      .s8 .card .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .s8 h3 {
+        margin: 0;
+        font-size: 19px;
+        letter-spacing: -0.02em;
+      }
+      .s8 .sub {
+        margin: 4px 0 12px;
+        font-size: 12.5px;
+        color: var(--c-muted);
+      }
+
+      /* ---------- 09 pestañas de acceso ---------- */
+      .s9 {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 44px 24px;
+        background: var(--c-surface-2);
+      }
+      .s9 .card {
+        width: 100%;
+        max-width: 404px;
+        background: var(--c-surface);
+        border: 1px solid var(--c-line-strong);
+        border-radius: 14px;
+        padding: 28px;
+        box-shadow:
+          0 1px 2px rgb(0 12 66/0.06),
+          0 24px 52px -36px rgb(0 12 66/0.4);
+      }
+      .s9 .head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+      }
+      .s9 h3 {
+        margin: 0;
+        font-size: 19px;
+        letter-spacing: -0.02em;
+      }
+      .s9 .tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px;
+        padding: 4px;
+        border: 1px solid var(--c-line);
+        border-radius: 9px;
+        background: var(--c-surface-2);
+      }
+      .s9 .tabs button {
+        padding: 8px 10px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--c-muted);
+        font: inherit;
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .s9 .tabs button[aria-selected='true'] {
+        background: var(--c-surface);
+        color: var(--c-ink);
+        box-shadow: 0 1px 2px rgb(0 12 66/0.12);
+      }
+      .s9 .note {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin-top: 14px;
+        padding: 10px 12px;
+        border-radius: 7px;
+        background: var(--c-accent-soft);
+        font-size: 11.5px;
+        line-height: 1.5;
+        color: var(--c-accent);
+      }
+      .s9 .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 14px;
+        font-size: 11.5px;
+        color: var(--c-faint);
+      }
+      .s9 .row label {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+      }
+      .s9 .row input {
+        accent-color: var(--c-accent);
+      }
+
+      /* ---------- 10 riel lateral ---------- */
+      .s10 {
+        display: grid;
+        grid-template-columns: 76px 1fr;
+        background: #0a1024;
+        color: #e9eefb;
+        min-height: 660px;
+      }
+      .s10 .rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 26px 0;
+        background: #000c42;
+        border-right: 1px solid rgba(255, 255, 255, 0.1);
+      }
+      .s10 .rail .mk {
+        width: 26px;
+        height: auto;
+      }
+      .s10 .rail .dots {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .s10 .rail .dots i {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.28);
+      }
+      .s10 .rail .dots i:first-child {
+        background: #00ccff;
+      }
+      .s10 .rail .vert {
+        writing-mode: vertical-rl;
+        transform: rotate(180deg);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: #7f93b5;
+      }
+      .s10 .body {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      .s10 .copy {
+        padding: 44px 48px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .s10 h2 {
+        margin: 0;
+        font-size: 42px;
+        line-height: 1.02;
+        letter-spacing: -0.04em;
+        font-weight: 600;
+        max-width: 12ch;
+      }
+      .s10 h2 em {
+        font-style: normal;
+        color: #00ccff;
+      }
+      .s10 .copy p {
+        margin: 18px 0 0;
+        max-width: 36ch;
+        font-size: 13px;
+        line-height: 1.7;
+        color: #a9b8d3;
+      }
+      .s10 .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 18px;
+        font-family: var(--font-mono);
+        font-size: 10.5px;
+        color: #7f93b5;
+      }
+      .s10 .panel {
+        display: flex;
+        align-items: center;
+        padding: 40px 48px 40px 0;
+      }
+      .s10 .formcard {
+        width: 100%;
+        max-width: 330px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 12px;
+        background: rgba(255, 255, 255, 0.035);
+        padding: 28px;
+      }
+
+      @media (max-width: 960px) {
+        .s1,
+        .s3,
+        .s6,
+        .s10 .body {
+          grid-template-columns: 1fr;
+        }
+        .s1 .brand {
+          min-height: 0;
+          gap: 22px;
+          padding: 28px;
+        }
+        .s1 h2 {
+          font-size: 32px;
+          max-width: 14ch;
+        }
+        .s1 .form {
+          padding: 28px;
+        }
+        .s3 .map {
+          min-height: 0;
+          gap: 26px;
+          padding: 28px;
+        }
+        .s3 h2 {
+          font-size: 27px;
+        }
+        .s3 .side {
+          padding: 28px;
+        }
+        .s4 .grid {
+          grid-template-columns: 1fr;
+          gap: 36px;
+        }
+        .s4 h2 {
+          font-size: 42px;
+        }
+        .s5 .main {
+          grid-template-columns: 1fr;
+          gap: 32px;
+        }
+        .s10 {
+          grid-template-columns: 64px 1fr;
+        }
+        .s10 .panel {
+          padding: 0 32px 40px;
+        }
+        .s10 .copy {
+          padding: 32px;
+        }
+        .s10 h2 {
+          font-size: 34px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div>
+          <span class="kicker">IA Local · Acceso</span>
+          <h1>10 propuestas de vista de login</h1>
+          <p>
+            Mismos tokens del sistema: azul ETECSA <code>#083480</code>, navy <code>#000c42</code>,
+            cian <code>#00CCFF</code>, radios de 6–8 px y la tipografía actual. Todas admiten tema
+            claro y oscuro; el botón de la derecha cambia el tema de la galería.
+          </p>
+        </div>
+        <button class="theme" id="theme" type="button" aria-label="Cambiar tema">◐ Tema</button>
+      </header>
+
+      <!-- 01 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">01</span>
+          <h2 class="title">Split institucional</h2>
+          <span class="tag">Recomendada</span>
+        </div>
+        <p class="desc">
+          La evolución directa de la pantalla actual: panel de marca en azul profundo con retícula
+          sutil y cian como acento; formulario limpio sobre blanco. Familiar para quien ya usa el
+          sistema, más jerárquica y con mejor contraste.
+        </p>
+        <div class="screen s1">
+          <div class="brand on-dark">
+            <img class="logo" src="../public/brand/etecsa-logo-dark.png" alt="ETECSA" />
+            <div>
+              <h2>Inteligencia que se queda <em>en tu red</em>.</h2>
+              <span class="rule"></span>
+              <p class="copy">
+                Modelos de lenguaje ejecutados dentro de la infraestructura de ETECSA. Sin salidas a
+                Internet, sin datos fuera del país.
+              </p>
+            </div>
+            <div class="meta">
+              <span>Plataforma interna</span><span>Acceso restringido</span><span>v2.0.0</span>
+            </div>
+          </div>
+          <div class="form">
+            <div class="inner">
+              <p class="eyebrow">IA Local</p>
+              <h3>Accede a tu cuenta</h3>
+              <p class="sub">Usa tu usuario de red o la cuenta que te entregó el administrador.</p>
+              <label class="field"
+                ><span>Usuario</span><input placeholder="tu.usuario" autocomplete="username"
+              /></label>
+              <label class="field"
+                ><span>Contraseña</span
+                ><input type="password" placeholder="••••••••" autocomplete="current-password"
+              /></label>
+              <button class="btn" type="button">Entrar</button>
+              <p class="hint">Las cuentas las crea un administrador</p>
+            </div>
+          </div>
+          <div class="foot" style="grid-column: 1/-1">
+            <span>Plataforma interna de ETECSA</span><span>Todo se ejecuta en tu red local</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">02</span>
+          <h2 class="title">Tarjeta centrada</h2>
+        </div>
+        <p class="desc">
+          Una sola pieza de atención: tarjeta de 392 px con filo cian superior, logotipo centrado y
+          mucho aire. Es la opción más neutra y la que menos se rompe en pantallas pequeñas.
+        </p>
+        <div class="screen s2">
+          <div class="card">
+            <div class="head">
+              <img
+                class="logo"
+                src="../public/brand/etecsa-logo.png"
+                alt="ETECSA"
+                style="height: 26px"
+              />
+              <div>
+                <h3>Inicia sesión</h3>
+                <p class="sub">Plataforma interna de IA</p>
+              </div>
+            </div>
+            <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+            <label class="field"
+              ><span>Contraseña</span><input type="password" placeholder="••••••••"
+            /></label>
+            <button class="btn" type="button">Entrar</button>
+            <p class="hint">Acceso solo para cuentas autorizadas</p>
+          </div>
+          <div class="foot" style="position: absolute; left: 0; right: 0; bottom: 0">
+            <span>ETECSA · IA Local</span><span>Red local</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">03</span>
+          <h2 class="title">Panel de red</h2>
+        </div>
+        <p class="desc">
+          El fondo cuenta qué es el producto: una red privada de cómputo. Constelación de nodos en
+          cian, panel de formulario en vidrio y estado de los servicios. La más tecnológica sin
+          salir de la paleta.
+        </p>
+        <div class="screen s3">
+          <div class="map">
+            <img class="logo" src="../public/brand/etecsa-logo-dark.png" alt="ETECSA" />
+            <svg viewBox="0 0 620 560" aria-hidden="true">
+              <g fill="none" stroke="#00ccff" stroke-opacity=".28" stroke-width="1">
+                <path d="M96 132 L248 88 L392 168 L520 118" stroke-dasharray="5 7">
+                  <animate
+                    attributeName="stroke-dashoffset"
+                    from="0"
+                    to="-96"
+                    dur="9s"
+                    repeatCount="indefinite"
+                  />
+                </path>
+                <path d="M248 88 L214 244 L346 300 L392 168" />
+                <path d="M96 132 L112 300 L214 244" />
+                <path d="M112 300 L92 452 L244 430 L346 300" />
+                <path d="M520 118 L486 286 L346 300" />
+                <path d="M486 286 L520 430 L388 470 L244 430" />
+              </g>
+              <g fill="#00ccff">
+                <circle cx="96" cy="132" r="3.5" />
+                <circle cx="248" cy="88" r="4.5" />
+                <circle cx="392" cy="168" r="3.5" />
+                <circle cx="520" cy="118" r="3" />
+                <circle cx="214" cy="244" r="3" />
+                <circle cx="346" cy="300" r="5" />
+                <circle cx="112" cy="300" r="3" />
+                <circle cx="92" cy="452" r="3" />
+                <circle cx="244" cy="430" r="4" />
+                <circle cx="486" cy="286" r="3.5" />
+                <circle cx="520" cy="430" r="3" />
+                <circle cx="388" cy="470" r="3" />
+              </g>
+            </svg>
+            <div>
+              <h2>Cómputo privado, <em>nodo a nodo</em>.</h2>
+              <div class="status" style="margin-top: 18px">
+                <span class="pill"><i class="dot pulse"></i> Ollama activo</span>
+                <span class="pill"><i class="dot"></i> 3 modelos</span>
+                <span class="pill"><i class="dot"></i> Sin salida a Internet</span>
+              </div>
+            </div>
+          </div>
+          <div class="side on-dark">
+            <div class="glass">
+              <h3>Acceso a IA Local</h3>
+              <p class="sub">Credenciales de red o cuenta local</p>
+              <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+              <label class="field"
+                ><span>Contraseña</span><input type="password" placeholder="••••••••"
+              /></label>
+              <button class="btn" type="button">Entrar</button>
+              <p class="secure"><i class="dot"></i> Conexión cifrada dentro de la red</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">04</span>
+          <h2 class="title">Editorial suizo</h2>
+        </div>
+        <p class="desc">
+          Tipografía grande, reglas finas y campos subrayados. Cero cajas: la marca pesa por escala
+          y el formulario se lee como un documento. Muy sobria, ideal si el login se muestra en
+          reuniones o capacitaciones.
+        </p>
+        <div class="screen s4">
+          <span class="rule-top"></span>
+          <div
+            style="display: flex; align-items: center; justify-content: space-between; gap: 16px"
+          >
+            <img class="logo" src="../public/brand/etecsa-logo.png" alt="ETECSA" />
+            <span class="chip">Plataforma interna</span>
+          </div>
+          <div class="grid">
+            <div>
+              <h2>Entra.<br /><span>Pregunta.</span><br />Trabaja.</h2>
+              <p class="lede">
+                Tres modelos de lenguaje disponibles en la red de ETECSA: rápidos para el día a día,
+                grandes para análisis profundo.
+              </p>
+            </div>
+            <div class="form-box">
+              <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+              <label class="field"
+                ><span>Contraseña</span><input type="password" placeholder="••••••••"
+              /></label>
+              <button class="btn" type="button">Entrar</button>
+              <p class="hint" style="text-align: left">
+                Sin registro abierto · cuentas creadas por administración
+              </p>
+            </div>
+          </div>
+          <div class="foot">
+            <span>ETECSA · IA Local</span><span>Hecho para la red interna</span><span>v2.0.0</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 05 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">05</span>
+          <h2 class="title">Consola local</h2>
+        </div>
+        <p class="desc">
+          Guiño al entorno técnico: barra de sesión, etiquetas monoespaciadas y una ficha con el
+          estado del motor. Oscuro por defecto, cian como único acento. Diferencia a IA Local de un
+          portal administrativo genérico.
+        </p>
+        <div class="screen s5">
+          <div class="bar">
+            <span>localia@etecsa · acceso</span>
+            <span class="lights"><i></i><i></i><i></i></span>
+          </div>
+          <div class="main">
+            <div>
+              <h2>Modelos locales.<br /><b>Sin nube. Sin excusas.</b></h2>
+              <p class="cmd"><i>$</i> ollama list · 3 modelos · contexto hasta 256k</p>
+              <div style="max-width: 330px; margin-top: 26px">
+                <label class="field"><span>usuario</span><input placeholder="tu.usuario" /></label>
+                <label class="field"
+                  ><span>contraseña</span><input type="password" placeholder="••••••••"
+                /></label>
+                <button class="btn" type="button">Entrar</button>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="row"><span>servicio</span><b>ollama</b></div>
+              <div class="row"><span>modelo activo</span><b>gemma4:e2b</b></div>
+              <div class="row"><span>red</span><b>aislada</b></div>
+              <div class="row"><span>sesión</span><b>8 h</b></div>
+              <div class="row"><span>estado</span><b style="color: #00ccff">operativo</b></div>
+            </div>
+          </div>
+          <div class="foot"><span>Plataforma interna de ETECSA</span><span>v2.0.0</span></div>
+        </div>
+      </section>
+
+      <!-- 06 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">06</span>
+          <h2 class="title">Formulario con prueba</h2>
+          <span class="tag">Recomendada</span>
+        </div>
+        <p class="desc">
+          El login explica el valor sin marketing: tres datos verificables (modelos, contexto,
+          aislamiento) y una frase. Formulario a la izquierda, evidencia a la derecha. Buena opción
+          si los usuarios dudan de qué es el sistema.
+        </p>
+        <div class="screen s6">
+          <div class="form">
+            <div class="inner">
+              <img
+                class="logo"
+                src="../public/brand/etecsa-logo.png"
+                alt="ETECSA"
+                style="height: 26px; margin-bottom: 26px"
+              />
+              <h3
+                style="
+                  margin: 0;
+                  font-size: 23px;
+                  letter-spacing: -0.025em;
+                  color: var(--c-ink-soft);
+                "
+              >
+                Inicia sesión
+              </h3>
+              <p class="sub" style="margin: 4px 0 6px; font-size: 12.5px; color: var(--c-muted)">
+                La misma cuenta de siempre.
+              </p>
+              <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+              <label class="field"
+                ><span>Contraseña</span><input type="password" placeholder="••••••••"
+              /></label>
+              <button class="btn" type="button">Entrar</button>
+              <p class="hint">¿Problemas para entrar? Contacta a administración</p>
+            </div>
+          </div>
+          <div class="proof">
+            <p class="quote">
+              “La IA de ETECSA no sale de la red: <span>los datos se quedan aquí</span>.”
+            </p>
+            <div class="metric"><b>3</b><span>modelos disponibles</span></div>
+            <div class="metric"><b>32k</b><span>contexto por usuario</span></div>
+            <div class="metric"><b>0</b><span>conexiones externas</span></div>
+            <p class="note">Gemma 4 · ejecución en CPU · sin dependencias de terceros</p>
+          </div>
+          <div class="foot" style="grid-column: 1/-1">
+            <span>Plataforma interna de ETECSA</span><span>Todo se ejecuta en tu red local</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 07 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">07</span>
+          <h2 class="title">Minimal estrecho</h2>
+        </div>
+        <p class="desc">
+          Solo lo imprescindible: marca, dos campos y un botón, en 318 px y sin tarjeta. Máxima
+          legibilidad y carga instantánea. Encaja si el login se usa a diario y quieres que estorbe
+          lo mínimo.
+        </p>
+        <div class="screen s7">
+          <div class="mark">
+            <img
+              class="logo"
+              src="../public/brand/etecsa-logo.png"
+              alt="ETECSA"
+              style="height: 28px"
+            />
+            <span class="chip"><i class="dot"></i> IA Local · red interna</span>
+          </div>
+          <div class="form">
+            <h3>Accede a IA Local</h3>
+            <p class="sub">Usuario y contraseña de red</p>
+            <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+            <label class="field"
+              ><span>Contraseña</span><input type="password" placeholder="••••••••"
+            /></label>
+            <button class="btn" type="button">Entrar</button>
+            <p class="tagline">Las conversaciones no salen de la infraestructura</p>
+          </div>
+          <div class="foot" style="position: absolute; left: 0; right: 0; bottom: 0">
+            <span>Plataforma interna de ETECSA</span><span>v2.0.0</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">08</span>
+          <h2 class="title">Orbe contenido</h2>
+        </div>
+        <p class="desc">
+          Un único gesto visual: un orbe azul/cian muy tenue detrás de la tarjeta, con movimiento
+          lento. Da profundidad sin convertirse en un degradado genérico de “producto IA”. Respeta
+          <code>prefers-reduced-motion</code>.
+        </p>
+        <div class="screen s8">
+          <span class="orb" aria-hidden="true"></span>
+          <div class="card">
+            <div class="head">
+              <img
+                class="logo"
+                src="../public/brand/etecsa-logo.png"
+                alt="ETECSA"
+                style="height: 24px"
+              />
+              <span class="chip">Ollama 0.30</span>
+            </div>
+            <h3>Bienvenido de vuelta</h3>
+            <p class="sub">Entra con tu cuenta para continuar</p>
+            <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+            <label class="field"
+              ><span>Contraseña</span><input type="password" placeholder="••••••••"
+            /></label>
+            <button class="btn" type="button">Entrar</button>
+            <p class="hint">Conexión local cifrada</p>
+          </div>
+          <div class="foot" style="position: absolute; left: 0; right: 0; bottom: 0">
+            <span>ETECSA · IA Local</span><span>Todo se ejecuta en tu red local</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 09 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">09</span>
+          <h2 class="title">Pestañas de acceso</h2>
+        </div>
+        <p class="desc">
+          Separa explícitamente “cuenta local” y “directorio LDAP”, con una nota que explica que la
+          cuenta se crea en el primer inicio. Reduce dudas de soporte y hace visible la integración
+          con el directorio.
+        </p>
+        <div class="screen s9">
+          <div class="card">
+            <div class="head">
+              <img
+                class="logo"
+                src="../public/brand/etecsa-logo.png"
+                alt="ETECSA"
+                style="height: 24px"
+              />
+              <span class="chip">v2.0.0</span>
+            </div>
+            <h3>Acceso</h3>
+            <div class="tabs" role="tablist" style="margin-top: 14px">
+              <button role="tab" aria-selected="true" type="button">Cuenta local</button>
+              <button role="tab" aria-selected="false" type="button">Directorio LDAP</button>
+            </div>
+            <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+            <label class="field"
+              ><span>Contraseña</span><input type="password" placeholder="••••••••"
+            /></label>
+            <div class="row">
+              <label><input type="checkbox" checked /> Mantener sesión</label
+              ><span>Máx. 8 h inactivo</span>
+            </div>
+            <button class="btn" type="button">Entrar</button>
+            <div class="note">
+              <span aria-hidden="true">ⓘ</span
+              ><span
+                >Con LDAP usas tu uid y contraseña de red. La cuenta se crea la primera vez con rol
+                Usuario.</span
+              >
+            </div>
+          </div>
+          <div class="foot" style="position: absolute; left: 0; right: 0; bottom: 0">
+            <span>Plataforma interna de ETECSA</span><span>Red local</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10 -->
+      <section class="item">
+        <div class="item-head">
+          <span class="num">10</span>
+          <h2 class="title">Riel lateral</h2>
+        </div>
+        <p class="desc">
+          Asimetría editorial: un riel navy de 76 px con la marca y puntos de estado, titular grande
+          y formulario en panel oscuro. La propuesta con más personalidad; funciona muy bien en 1440
+          px o más.
+        </p>
+        <div class="screen s10">
+          <div class="rail">
+            <img class="mk" src="../public/brand/etecsa-mark-dark.png" alt="" />
+            <span class="vert">IA Local · ETECSA</span>
+            <div class="dots"><i></i><i></i><i></i></div>
+          </div>
+          <div class="body">
+            <div class="copy on-dark" style="--c-ink: #e9eefb">
+              <div>
+                <h2>Tu red.<br /><em>Tus modelos.</em><br />Tus datos.</h2>
+                <p>
+                  Una plataforma de IA que vive dentro de ETECSA. Nada viaja fuera de la
+                  infraestructura.
+                </p>
+              </div>
+              <div class="meta">
+                <span>ollama 0.30</span><span>gemma 4</span><span>sin internet</span>
+              </div>
+            </div>
+            <div class="panel on-dark">
+              <div class="formcard">
+                <h3 style="margin: 0; font-size: 18px; letter-spacing: -0.02em">Acceso</h3>
+                <p class="sub" style="margin: 4px 0 8px; font-size: 12px; color: #a9b8d3">
+                  Cuenta local o de directorio
+                </p>
+                <label class="field"><span>Usuario</span><input placeholder="tu.usuario" /></label>
+                <label class="field"
+                  ><span>Contraseña</span><input type="password" placeholder="••••••••"
+                /></label>
+                <button class="btn" type="button">Entrar</button>
+                <p class="hint" style="color: #7f93b5">Sesión cifrada · 8 h</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script>
+      const btn = document.getElementById('theme');
+      btn.addEventListener('click', () => {
+        const root = document.documentElement;
+        root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      });
+    </script>
+  </body>
+</html>

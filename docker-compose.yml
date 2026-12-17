@@ -7,7 +7,7 @@ services:
     ports:
       # Solo accesible desde esta máquina; publica la app mediante Nginx/Caddy.
       # Para servirla directamente en la LAN usa "3000:3000".
-      - "127.0.0.1:3000:3000"
+      - '127.0.0.1:3000:3000'
     environment:
       HOST: 0.0.0.0
       PORT: 3000
@@ -15,15 +15,15 @@ services:
       # Ollama debe escuchar en 0.0.0.0 para ser accesible desde el contenedor.
       OLLAMA_URL: http://host.docker.internal:11434
       MODEL_PATTERN: ^gemma4
-      COOKIE_SECURE: "0"
+      COOKIE_SECURE: '0'
       # Solo 1 si publicas la app detrás de un proxy inverso de confianza.
       # Con 1 y acceso directo, el cliente puede falsear X-Forwarded-For y
       # saltarse el límite de intentos de login por IP.
-      TRUST_PROXY: "0"
-      SESSION_DAYS: "30"
+      TRUST_PROXY: '0'
+      SESSION_DAYS: '30'
       APP_NAME: IA Local
     extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - 'host.docker.internal:host-gateway'
     volumes:
       - localia-data:/data
 

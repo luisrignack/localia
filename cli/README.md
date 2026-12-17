@@ -5,8 +5,8 @@ y trabajar con los archivos de la carpeta actual.
 
 ## Qué hace
 
-- Habla con Ollama directamente (o con el servidor de Localia, que expone
-  el mismo formato `/api/chat` y `/api/tags`).
+- Habla directamente con Ollama (o con otro servidor que exponga la misma
+  API `/api/chat` y `/api/tags`). No usa la API propia de Localia.
 - Ofrece al modelo herramientas fijas: listar, leer, escribir, crear
   carpetas y, si la tarea lo pide, ejecutar un comando.
 - Cada acción se muestra y pide confirmación antes de ejecutarse
@@ -35,15 +35,15 @@ El binario es un solo archivo. No necesita nada más instalado en la PC.
 # tarea única
 ./localia-cli -task "Revisa esta carpeta y crea un resumen en resumen.md"
 
-# contra el servidor de Localia (mismo formato de API)
-./localia-cli -ollama https://localia.tu-red.local -task "Lista los archivos"
+# contra otro Ollama de la red local
+./localia-cli -ollama http://192.168.1.50:11434 -task "Lista los archivos"
 ```
 
 ### Opciones
 
 | Opción | Por defecto | Qué hace |
 |---|---|---|
-| `-ollama` | `http://127.0.0.1:11434` (o `LOCALIA_OLLAMA_URL`) | URL de Ollama o de Localia |
+| `-ollama` | `http://127.0.0.1:11434` (o `LOCALIA_OLLAMA_URL`) | URL de un servidor compatible con Ollama |
 | `-model` | el primero con visión, o el primero de la lista (o `LOCALIA_MODEL`) | Modelo a usar |
 | `-task` | _(vacío)_ | Ejecuta una tarea y termina (sin modo interactivo) |
 | `-yes` | `false` | No pedir confirmación antes de cada acción |
@@ -55,9 +55,15 @@ El binario es un solo archivo. No necesita nada más instalado en la PC.
 - El modelo nunca ejecuta comandos por sí mismo. Pide una acción, el CLI
   la muestra, el usuario la aprueba, y recién entonces se ejecuta.
 - No hay comandos libres del modelo: solo acciones fijas.
-- `run_command` corre con `sh -c` dentro de la carpeta de trabajo y con
-  límite de 30 segundos. Es el paso más delicado: por eso siempre pide
-  confirmación (salvo `-yes`).
+- `read_file` y `write_file` resuelven los enlaces simbólicos y rechazan
+  cualquier ruta que, aun estando dentro de la carpeta, apunte fuera de ella;
+  además abren el archivo sin seguir enlaces en el último componente.
+- `run_command` **no está confinado**: ejecuta `sh -c` con la carpeta de
+  trabajo como directorio inicial, pero el comando puede leer o modificar
+  archivos fuera de ella. Es la herramienta más poderosa y por eso siempre
+  pide confirmación explícita; `-yes` elimina esa barrera. Si necesitas
+  aislamiento real, ejecuta el CLI dentro de un contenedor, `bubblewrap` o
+  `nsjail` con la carpeta montada como único volumen.
 - `read_file` rechaza archivos de más de 512 KB.
 - El contenido de los archivos se trata como datos, no como instrucciones
   (la regla de seguridad de Localia hacia los adjuntos).
@@ -71,8 +77,8 @@ niega la acción cuando el CLI la muestra: ese es el control.
 
 ## Estado
 
-Primera versión. Sin agente servidor: el CLI habla directo con Ollama o
-con Localia como si fuera Ollama. Para que apliquen los controles de
-Localia (modelo fijado por rol, auditoría, revocación), la conexión debe
-ir contra el servidor de Localia con un token por usuario. Eso es el
-siguiente paso, no está en esta versión.
+Primera versión. Sin agente servidor: el CLI habla directo con Ollama.
+El servidor de Localia no expone `/api/chat` ni `/api/tags`, así que no se
+puede apuntar `-ollama` a Localia. Para que apliquen sus controles (modelo
+fijado por rol, auditoría, revocación) haría falta una API compatible con
+token por usuario; eso es el siguiente paso, no está en esta versión.

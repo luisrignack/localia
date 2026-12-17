@@ -1,11 +1,17 @@
 import type {
+  ApiToken,
+  Assistant,
+  AssistantLayout,
   AttachmentMeta,
   AuditEntry,
+  AuthResponse,
   Conversation,
   DocumentMeta,
   Message,
+  MfaSetupResponse,
   ModelsResponse,
   StatusResponse,
+  UsageSummary,
   User,
 } from './types.ts';
 
@@ -29,7 +35,7 @@ function csrfToken(): string {
 
 async function request<T>(
   path: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {}
+  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
 ): Promise<T> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { accept: 'application/json' };
@@ -108,17 +114,24 @@ export const api = {
 
   uploadFile,
 
-  deleteAttachment: (id: string) =>
-    request<void>(`/api/attachments/${id}`, { method: 'DELETE' }),
+  deleteAttachment: (id: string) => request<void>(`/api/attachments/${id}`, { method: 'DELETE' }),
 
   login: (username: string, password: string) =>
-    request<{ user: User }>('/api/auth/login', {
+    request<AuthResponse>('/api/auth/login', {
       method: 'POST',
       body: { username, password },
     }),
 
   setup: (input: { username: string; password: string; displayName?: string }) =>
-    request<{ user: User }>('/api/setup', { method: 'POST', body: input }),
+    request<AuthResponse>('/api/setup', { method: 'POST', body: input }),
+
+  mfaSetup: () => request<MfaSetupResponse>('/api/auth/mfa/setup', { method: 'POST' }),
+
+  mfaVerify: (code: string) =>
+    request<{ user: User }>('/api/auth/mfa/verify', {
+      method: 'POST',
+      body: { code },
+    }),
 
   logout: () => request<{ ok: true }>('/api/auth/logout', { method: 'POST' }),
 
@@ -137,11 +150,13 @@ export const api = {
   conversations: (q = '', signal?: AbortSignal) =>
     request<{ conversations: Conversation[] }>(
       `/api/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`,
-      { signal }
+      { signal },
     ),
 
   conversation: (id: string, signal?: AbortSignal) =>
-    request<{ conversation: Conversation; messages: Message[] }>(`/api/conversations/${id}`, { signal }),
+    request<{ conversation: Conversation; messages: Message[] }>(`/api/conversations/${id}`, {
+      signal,
+    }),
 
   sharedConversation: (token: string, signal?: AbortSignal) =>
     request<{
@@ -165,7 +180,7 @@ export const api = {
   convertMessageDocument: (conversationId: string, messageId: string, kind: 'docx' | 'pptx') =>
     request<{ document: DocumentMeta; created: boolean }>(
       `/api/conversations/${conversationId}/messages/${messageId}/document`,
-      { method: 'POST', body: { kind } }
+      { method: 'POST', body: { kind } },
     ),
 
   createConversation: (input: {
@@ -173,22 +188,71 @@ export const api = {
     systemPrompt?: string;
     temperature?: number;
     numCtx?: number;
-  }) => request<{ conversation: Conversation }>('/api/conversations', { method: 'POST', body: input }),
+  }) =>
+    request<{ conversation: Conversation }>('/api/conversations', { method: 'POST', body: input }),
 
   updateConversation: (
     id: string,
-    patch: Partial<Pick<Conversation, 'title' | 'model' | 'systemPrompt' | 'temperature' | 'numCtx' | 'pinned'>>
+    patch: Partial<
+      Pick<Conversation, 'title' | 'model' | 'systemPrompt' | 'temperature' | 'numCtx' | 'pinned'>
+    >,
   ) =>
     request<{ conversation: Conversation }>(`/api/conversations/${id}`, {
       method: 'PATCH',
       body: patch,
     }),
 
+  editMessage: (conversationId: string, messageId: string, content: string) =>
+    request<{ message: Message; deletedMessageIds: string[] }>(
+      `/api/conversations/${conversationId}/messages/${messageId}`,
+      { method: 'PATCH', body: { content } },
+    ),
+
   deleteConversation: (id: string) =>
     request<void>(`/api/conversations/${id}`, { method: 'DELETE' }),
 
   exportUrl: (id: string, format: 'md' | 'json') =>
     `/api/conversations/${id}/export?format=${format}`,
+
+  /* Asistentes reutilizables */
+  assistants: () =>
+    request<{ assistants: Assistant[]; layout: AssistantLayout; enabled: boolean }>(
+      '/api/assistants',
+    ),
+
+  createAssistant: (input: {
+    name: string;
+    description?: string;
+    icon?: string;
+    systemPrompt?: string;
+    model: string;
+    temperature?: number;
+    numCtx?: number;
+    documentMode?: 'docx' | 'pptx' | null;
+    visibility?: 'private' | 'global';
+  }) => request<{ assistant: Assistant }>('/api/assistants', { method: 'POST', body: input }),
+
+  updateAssistant: (
+    id: string,
+    patch: Partial<{
+      name: string;
+      description: string;
+      icon: string;
+      systemPrompt: string;
+      model: string;
+      temperature: number;
+      numCtx: number;
+      documentMode: 'docx' | 'pptx' | null;
+      visibility: 'private' | 'global';
+    }>,
+  ) => request<{ assistant: Assistant }>(`/api/assistants/${id}`, { method: 'PATCH', body: patch }),
+
+  deleteAssistant: (id: string) => request<void>(`/api/assistants/${id}`, { method: 'DELETE' }),
+
+  startAssistantConversation: (id: string) =>
+    request<{ conversation: Conversation }>(`/api/assistants/${id}/conversations`, {
+      method: 'POST',
+    }),
 
   /* Administración */
   getDefaultModel: () => request<{ model: string }>('/api/admin/settings/default-model'),
@@ -199,10 +263,31 @@ export const api = {
       body: { model },
     }),
 
+  getAssistantLayout: () =>
+    request<{ layout: AssistantLayout }>('/api/admin/settings/assistant-layout'),
+
+  setAssistantLayout: (layout: AssistantLayout) =>
+    request<{ layout: AssistantLayout }>('/api/admin/settings/assistant-layout', {
+      method: 'PATCH',
+      body: { layout },
+    }),
+
+  getAdminMfa: () => request<{ required: boolean }>('/api/admin/settings/admin-mfa'),
+
+  setAdminMfa: (required: boolean) =>
+    request<{ required: boolean; enrollmentRequired?: boolean }>('/api/admin/settings/admin-mfa', {
+      method: 'PATCH',
+      body: { required },
+    }),
+
   listUsers: () => request<{ users: User[] }>('/api/admin/users'),
 
-  createUser: (input: { username: string; password: string; displayName?: string; role?: 'admin' | 'user' }) =>
-    request<{ user: User }>('/api/admin/users', { method: 'POST', body: input }),
+  createUser: (input: {
+    username: string;
+    password: string;
+    displayName?: string;
+    role?: 'admin' | 'user';
+  }) => request<{ user: User }>('/api/admin/users', { method: 'POST', body: input }),
 
   updateUserRole: (id: string, role: 'admin' | 'user') =>
     request<{ user: User }>(`/api/admin/users/${id}/role`, { method: 'PATCH', body: { role } }),
@@ -219,13 +304,33 @@ export const api = {
       body: { disabled },
     }),
 
+  setUserAssistants: (id: string, enabled: boolean) =>
+    request<{ user: User }>(`/api/admin/users/${id}/assistants`, {
+      method: 'PATCH',
+      body: { enabled },
+    }),
+
   unlockUser: (id: string) =>
     request<{ ok: true }>(`/api/admin/users/${id}/unlock`, { method: 'POST' }),
 
-  auditLog: (limit = 300) =>
-    request<{ entries: AuditEntry[] }>(`/api/admin/audit?limit=${limit}`),
+  resetUserMfa: (id: string) =>
+    request<{ user: User }>(`/api/admin/users/${id}/mfa`, { method: 'DELETE' }),
+
+  auditLog: (limit = 300) => request<{ entries: AuditEntry[] }>(`/api/admin/audit?limit=${limit}`),
 
   deleteUser: (id: string) => request<void>(`/api/admin/users/${id}`, { method: 'DELETE' }),
+
+  usage: () => request<{ usage: UsageSummary }>('/api/admin/usage'),
+
+  listApiTokens: () => request<{ tokens: ApiToken[] }>('/api/me/api-tokens'),
+
+  createApiToken: (name: string) =>
+    request<{ token: string; apiToken: ApiToken }>('/api/me/api-tokens', {
+      method: 'POST',
+      body: { name },
+    }),
+
+  deleteApiToken: (id: string) => request<void>(`/api/me/api-tokens/${id}`, { method: 'DELETE' }),
 };
 
 /* ------------------------------------------------------------------ */
@@ -264,7 +369,7 @@ export async function streamMessage(
     attachmentIds?: string[];
   },
   handlers: StreamHandlers,
-  signal: AbortSignal
+  signal: AbortSignal,
 ): Promise<void> {
   const res = await fetch(`/api/conversations/${conversationId}/messages`, {
     method: 'POST',

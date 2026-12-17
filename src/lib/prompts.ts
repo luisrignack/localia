@@ -628,7 +628,7 @@ export const PROMPT_CARDS: PromptCard[] = Array.from({ length: rounds }, (_, rou
         prompt: seed.prompt,
       },
     ];
-  })
+  }),
 ).flat();
 
 export const PROMPT_BATCH_SIZE = 6;
@@ -651,7 +651,7 @@ export function nextPromptBatch(
   size = PROMPT_BATCH_SIZE,
   storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage === 'undefined'
     ? null
-    : localStorage
+    : localStorage,
 ): PromptCard[] {
   const key = `localia.prompts.v1.${userId}`;
   const total = PROMPT_CARDS.length;
@@ -673,7 +673,10 @@ export function nextPromptBatch(
 
   if (storage) {
     try {
-      storage.setItem(key, String((((Math.floor(cursor) % total) + total) % total + size) % total));
+      storage.setItem(
+        key,
+        String(((((Math.floor(cursor) % total) + total) % total) + size) % total),
+      );
     } catch {
       // El lote ya está calculado; el fallo de almacenamiento no debe romper la UI.
     }

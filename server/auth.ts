@@ -1,7 +1,7 @@
 import { randomBytes, scrypt, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { config, SESSION_COOKIE, CSRF_COOKIE } from './config.ts';
+import { config, SESSION_COOKIE, CSRF_COOKIE, MFA_COOKIE } from './config.ts';
 import * as store from './store.ts';
 
 const SCRYPT = { N: 16384, r: 8, p: 1, maxmem: 128 * 1024 * 1024 } as const;
@@ -20,14 +20,14 @@ const scryptAsync = promisify(scrypt) as (
   password: string | Buffer,
   salt: Buffer,
   keylen: number,
-  options: ScryptOptions
+  options: ScryptOptions,
 ) => Promise<Buffer>;
 
 const formatHash = (salt: Buffer, hash: Buffer): string =>
   `scrypt$${SCRYPT.N}$${SCRYPT.r}$${SCRYPT.p}$${salt.toString('hex')}$${hash.toString('hex')}`;
 
 function parseHash(
-  stored: string
+  stored: string,
 ): { salt: Buffer; expected: Buffer; options: ScryptOptions } | null {
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return null;
@@ -105,7 +105,18 @@ export function resolveSession(token: string | undefined): AuthContext | null {
   const found = store.getSession(sha256(token));
   if (!found) return null;
 
-  if (new Date(found.expiresAt).getTime() <= Date.now()) {
+  const now = Date.now();
+  if (new Date(found.expiresAt).getTime() <= now) {
+    store.deleteSession(found.sessionId);
+    return null;
+  }
+
+  // Límite absoluto: la renovación deslizante nunca puede extender una sesión
+  // más allá de SESSION_ABSOLUTE_DAYS desde su creación. Pasado el plazo hay
+  // que volver a autenticarse.
+  const absoluteMs = config.sessionAbsoluteDays * 86_400_000;
+  const absoluteUntil = new Date(found.createdAt).getTime() + absoluteMs;
+  if (!Number.isFinite(absoluteUntil) || absoluteUntil <= now) {
     store.deleteSession(found.sessionId);
     return null;
   }
@@ -116,18 +127,27 @@ export function resolveSession(token: string | undefined): AuthContext | null {
     return null;
   }
 
-  // Cierre por inactividad (8 h por defecto): si pasó ese tiempo desde la
-  // última actividad, la sesión se borra y el usuario debe entrar de nuevo.
-  const idleMs = config.sessionIdleHours * 3600 * 1000;
-  if (found.lastSeenAt && Date.now() - new Date(found.lastSeenAt).getTime() > idleMs) {
+  // Si el doble factor para administradores está activado, exige que la
+  // cuenta lo tenga enrolado. Las sesiones creadas antes de activarlo dejan
+  // de ser válidas hasta que el administrador enrola o inicia con TOTP.
+  if (found.user.role === 'admin' && !found.user.mfaEnabled && store.getAdminMfaRequired()) {
     store.deleteSession(found.sessionId);
     return null;
   }
-  // Marca actividad sin extender la caducidad absoluta, salvo que la renovación la extienda.
+
+  // Cierre por inactividad (8 h por defecto): si pasó ese tiempo desde la
+  // última actividad, la sesión se borra y el usuario debe entrar de nuevo.
+  const idleMs = config.sessionIdleHours * 3600 * 1000;
+  if (found.lastSeenAt && now - new Date(found.lastSeenAt).getTime() > idleMs) {
+    store.deleteSession(found.sessionId);
+    return null;
+  }
+  // Marca actividad y renueva la caducidad deslizante sin superar el tope absoluto.
   let renewedUntil: string | null = null;
   const half = (config.sessionDays * 86_400_000) / 2;
-  if (new Date(found.expiresAt).getTime() - Date.now() < half) {
-    renewedUntil = new Date(Date.now() + config.sessionDays * 86_400_000).toISOString();
+  if (new Date(found.expiresAt).getTime() - now < half) {
+    const sliding = now + config.sessionDays * 86_400_000;
+    renewedUntil = new Date(Math.min(sliding, absoluteUntil)).toISOString();
     store.touchSession(found.sessionId, renewedUntil);
   } else {
     store.markSessionSeen(found.sessionId);
@@ -162,9 +182,25 @@ export function csrfCookie(reply: FastifyReply, existingToken?: string): string 
   return token;
 }
 
+/** Cookie HttpOnly del desafío MFA, limitada a las rutas /api/auth/mfa. */
+export function mfaCookie(reply: FastifyReply, token: string, expiresAt: string): void {
+  reply.setCookie(MFA_COOKIE, token, {
+    path: '/api/auth/mfa',
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: config.cookieSecure,
+    expires: new Date(expiresAt),
+  });
+}
+
+export function clearMfaCookie(reply: FastifyReply): void {
+  reply.clearCookie(MFA_COOKIE, { path: '/api/auth/mfa' });
+}
+
 export function clearSessionCookie(reply: FastifyReply): void {
   // El token CSRF se conserva: no es sensible y permite volver a iniciar sesión.
   reply.clearCookie(SESSION_COOKIE, { path: '/' });
+  reply.clearCookie(MFA_COOKIE, { path: '/api/auth/mfa' });
 }
 
 /** Valida el token CSRF (doble envío) en métodos que mutan estado. */

@@ -110,7 +110,7 @@ function ModeButton({
         active
           ? 'border-accent/40 bg-accent-soft text-accent'
           : 'border-transparent text-muted hover:border-cyan/50 hover:bg-accent-soft hover:text-accent',
-        disabled && 'cursor-not-allowed opacity-40'
+        disabled && 'cursor-not-allowed opacity-40',
       )}
       title={active ? `Desactivar ${label}` : `Generar un archivo de ${label}`}
     >
@@ -174,7 +174,8 @@ export default function Composer({
     textareaRef.current?.focus();
   };
 
-  const modeLabel = documentMode === 'docx' ? 'Word' : documentMode === 'pptx' ? 'PowerPoint' : null;
+  const modeLabel =
+    documentMode === 'docx' ? 'Word' : documentMode === 'pptx' ? 'PowerPoint' : null;
 
   return (
     <div className="mx-auto w-full max-w-3xl px-3 pb-3 sm:px-6 sm:pb-5">
@@ -182,7 +183,7 @@ export default function Composer({
         className={cn(
           'rounded-[18px] border border-line bg-surface p-2 shadow-[var(--shadow-soft)]',
           'transition focus-within:border-cyan focus-within:ring-2 focus-within:ring-cyan/20',
-          disabled && 'opacity-60'
+          disabled && 'opacity-60',
         )}
       >
         <div className="flex items-center gap-1 px-1 pb-1.5">
@@ -208,7 +209,11 @@ export default function Composer({
                 title="Adjuntar un documento o una imagen (.docx, .xlsx, .pdf, .txt, .png, .jpg)"
                 aria-label="Adjuntar documento o imagen"
               >
-                {uploading ? <Loader2 size={13} className="animate-spin" /> : <Paperclip size={13} />}
+                {uploading ? (
+                  <Loader2 size={13} className="animate-spin" />
+                ) : (
+                  <Paperclip size={13} />
+                )}
                 <span className="hidden sm:inline">Adjuntar</span>
               </button>
             </>

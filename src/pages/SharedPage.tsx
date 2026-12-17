@@ -6,6 +6,7 @@ import type { Message } from '../lib/types.ts';
 import { formatClock, formatDate } from '../lib/format.ts';
 import Markdown from '../components/Markdown.tsx';
 import Thinking from '../components/Thinking.tsx';
+import { UserMessageItem } from '../components/Message.tsx';
 import { Spinner } from '../components/ui.tsx';
 
 interface SharedPayload {
@@ -38,7 +39,7 @@ export default function SharedPage() {
         setError(
           err instanceof ApiError && err.status === 404
             ? 'Este enlace no existe, venció o fue revocado.'
-            : 'No se pudo cargar la conversación compartida.'
+            : 'No se pudo cargar la conversación compartida.',
         );
       })
       .finally(() => {
@@ -112,16 +113,14 @@ export default function SharedPage() {
 
             <div className="mt-5 border-t border-line pt-1">
               {data.messages.length === 0 && (
-                <p className="py-8 text-center text-[13px] text-muted">Esta conversación está vacía.</p>
+                <p className="py-8 text-center text-[13px] text-muted">
+                  Esta conversación está vacía.
+                </p>
               )}
 
               {data.messages.map((message) =>
                 message.role === 'user' ? (
-                  <div key={message.id} className="anim-in flex justify-end py-3">
-                    <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[16px] rounded-br-[6px] border border-line bg-surface-2 px-4 py-2.5 text-[14.5px] text-ink">
-                      {message.content}
-                    </div>
-                  </div>
+                  <UserMessageItem key={message.id} message={message} />
                 ) : (
                   <div key={message.id} className="anim-in py-3">
                     <div className="mb-1.5 flex items-center gap-2">
@@ -142,14 +141,16 @@ export default function SharedPage() {
                       <span className="text-[12.5px] font-medium text-ink-soft">
                         {message.model ?? data.conversation.model}
                       </span>
-                      <span className="text-[11.5px] text-faint">{formatClock(message.createdAt)}</span>
+                      <span className="text-[11.5px] text-faint">
+                        {formatClock(message.createdAt)}
+                      </span>
                     </div>
                     <div className="pl-[34px]">
                       <Thinking text={message.thinking} streaming={false} />
                       <Markdown content={message.content} />
                     </div>
                   </div>
-                )
+                ),
               )}
             </div>
 

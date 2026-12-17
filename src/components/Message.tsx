@@ -7,6 +7,7 @@ import {
   FileText,
   Loader2,
   Paperclip,
+  Pencil,
   Presentation,
   RotateCcw,
   Square,
@@ -106,41 +107,132 @@ function DocumentCard({ document }: { document: DocumentMeta }) {
   );
 }
 
-export function UserMessageItem({ message }: { message: Message }) {
+export function UserMessageItem({
+  message,
+  onEdit,
+  busy,
+}: {
+  message: Message;
+  onEdit?: (message: Message, content: string) => Promise<void>;
+  busy?: boolean;
+}) {
   const files = message.attachments ?? [];
-  const images = files.filter((file) => (file.kind === 'png' || file.kind === 'jpg' || file.kind === 'webp' || file.kind === 'gif') && file.url);
+  const images = files.filter(
+    (file) =>
+      (file.kind === 'png' || file.kind === 'jpg' || file.kind === 'webp' || file.kind === 'gif') &&
+      file.url,
+  );
   const docs = files.filter((file) => !images.includes(file));
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content);
+  const [saving, setSaving] = useState(false);
+  const editable = Boolean(onEdit) && !busy && !message.id.startsWith('temp-');
+
+  const save = async () => {
+    if (!onEdit || !draft.trim()) return;
+    setSaving(true);
+    try {
+      await onEdit(message, draft.trim());
+      setEditing(false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="anim-in flex justify-end py-3">
-      <div className="max-w-[85%] whitespace-pre-wrap break-words rounded-[16px] rounded-br-[6px] border border-line bg-surface-2 px-4 py-2.5 text-[14.5px] text-ink">
-        {images.length > 0 && (
-          <div className="mb-2 flex flex-wrap gap-2">
-            {images.map((file) => (
-              <a key={file.id} href={file.url!} target="_blank" rel="noreferrer" title={file.filename}>
-                <img src={file.url!} alt={file.filename} className="max-h-64 max-w-full rounded-lg object-contain" />
-              </a>
-            ))}
-          </div>
-        )}
-        {message.content}
-        {docs.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
-            {docs.map((file) => (
-              <span
-                key={file.id}
-                className="inline-flex max-w-[230px] items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[11.5px] font-normal text-muted"
-                title={`${file.filename} · ${formatBytes(file.bytes)}`}
+    <div className="anim-in group flex flex-col items-end py-3">
+      <div className="w-full max-w-[85%] rounded-[16px] rounded-br-[6px] border border-line bg-surface-2 px-4 py-2.5 text-[14.5px] text-ink">
+        {editing ? (
+          <div className="space-y-2">
+            <textarea
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              rows={Math.min(10, Math.max(2, draft.split('\n').length))}
+              className="w-full resize-y rounded-md border border-line bg-surface px-2.5 py-2 text-[14px] focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none"
+              aria-label="Editar mensaje"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft(message.content);
+                  setEditing(false);
+                }}
+                disabled={saving}
+                className="rounded-md border border-line px-2.5 py-1 text-[12px] text-muted transition hover:bg-surface hover:text-ink disabled:opacity-40"
               >
-                <span className="text-faint" aria-hidden="true">
-                  {file.kind === 'xlsx' ? <FileSpreadsheet size={12} /> : <Paperclip size={12} />}
-                </span>
-                <span className="truncate">{file.filename}</span>
-              </span>
-            ))}
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={save}
+                disabled={saving || !draft.trim()}
+                className="rounded-md bg-accent px-2.5 py-1 text-[12px] font-medium text-white transition hover:opacity-90 disabled:opacity-40"
+              >
+                {saving ? 'Guardando…' : 'Guardar y regenerar'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="whitespace-pre-wrap break-words">
+            {images.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {images.map((file) => (
+                  <a
+                    key={file.id}
+                    href={file.url!}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={file.filename}
+                  >
+                    <img
+                      src={file.url!}
+                      alt={file.filename}
+                      className="max-h-64 max-w-full rounded-lg object-contain"
+                    />
+                  </a>
+                ))}
+              </div>
+            )}
+            {message.content}
+            {docs.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5 border-t border-line pt-2">
+                {docs.map((file) => (
+                  <span
+                    key={file.id}
+                    className="inline-flex max-w-[230px] items-center gap-1.5 rounded-md border border-line bg-surface px-2 py-1 text-[11.5px] font-normal text-muted"
+                    title={`${file.filename} · ${formatBytes(file.bytes)}`}
+                  >
+                    <span className="text-faint" aria-hidden="true">
+                      {file.kind === 'xlsx' ? (
+                        <FileSpreadsheet size={12} />
+                      ) : (
+                        <Paperclip size={12} />
+                      )}
+                    </span>
+                    <span className="truncate">{file.filename}</span>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
+      {editable && !editing && (
+        <button
+          type="button"
+          onClick={() => {
+            setDraft(message.content);
+            setEditing(true);
+          }}
+          className="mt-1 inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-[12px] text-muted opacity-0 transition group-hover:opacity-100 hover:bg-surface-2 hover:text-ink focus:opacity-100"
+          title="Editar mensaje y regenerar la respuesta"
+          aria-label="Editar mensaje"
+        >
+          <Pencil size={12} />
+          <span className="hidden sm:inline">Editar</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -150,6 +242,7 @@ interface AssistantProps {
   isLast: boolean;
   onRegenerate?: () => void;
   busy?: boolean;
+  sources?: string[];
   onConvert?: (message: Message, kind: 'docx' | 'pptx') => Promise<void>;
 }
 
@@ -195,7 +288,14 @@ function ConvertButton({
   );
 }
 
-export function AssistantMessageItem({ message, isLast, onRegenerate, busy, onConvert }: AssistantProps) {
+export function AssistantMessageItem({
+  message,
+  isLast,
+  onRegenerate,
+  busy,
+  sources,
+  onConvert,
+}: AssistantProps) {
   const stats = message.stats;
   const tps = stats ? tokensPerSecond(stats) : '';
   const tokens = stats?.evalCount ? `${stats.evalCount} tok` : '';
@@ -216,6 +316,26 @@ export function AssistantMessageItem({ message, isLast, onRegenerate, busy, onCo
       <div className="pl-[34px]">
         {message.thinking.trim() && <Thinking text={message.thinking} streaming={false} />}
         <Markdown content={message.content} />
+        {sources && sources.length > 0 && (
+          <div
+            className="mt-2 flex flex-wrap items-center gap-1.5"
+            aria-label="Fuentes citadas"
+            title="Documentos adjuntos citados en la respuesta"
+          >
+            <span className="text-[11px] font-medium uppercase tracking-wide text-faint">
+              Fuentes
+            </span>
+            {sources.map((source) => (
+              <span
+                key={source}
+                className="inline-flex max-w-[240px] items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] text-muted"
+              >
+                <Paperclip size={10} aria-hidden="true" />
+                <span className="truncate">{source}</span>
+              </span>
+            ))}
+          </div>
+        )}
         {message.document && <DocumentCard document={message.document} />}
 
         <div className="mt-1.5 flex items-center gap-1 text-muted">

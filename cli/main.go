@@ -13,8 +13,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,8 +30,9 @@ const version = "0.1.0"
 const systemPrompt = `Eres un agente de terminal dentro de la carpeta de trabajo del usuario.
 
 Reglas:
-- Solo trabajas dentro de la carpeta de trabajo. Nunca salgas de ella con .. ni con rutas absolutas fuera.
+- Solo trabajas dentro de la carpeta de trabajo. Nunca salgas de ella con .., con rutas absolutas ni con enlaces simbólicos.
 - Usa las herramientas que tienes. No inventes rutas ni contenidos de archivos: léelos con las herramientas.
+- run_command ejecuta una shell en esa carpeta y NO está confinado: puede leer o modificar archivos fuera de ella. Pídelo solo si la tarea realmente lo necesita y explica qué hará y por qué.
 - Antes de escribir o modificar un archivo, lee el archivo actual si existe.
 - No borres nada sin una razón clara en la tarea del usuario.
 - Si una herramienta devuelve un error, explica el error y no repitas la misma llamada.
@@ -37,7 +41,7 @@ Reglas:
 
 func main() {
 	var (
-		ollamaURL  = flag.String("ollama", envOr("LOCALIA_OLLAMA_URL", "http://127.0.0.1:11434"), "URL de Ollama (o de Localia si usa /api/chat)")
+		ollamaURL  = flag.String("ollama", envOr("LOCALIA_OLLAMA_URL", "http://127.0.0.1:11434"), "URL de Ollama (API /api/chat y /api/tags)")
 		model      = flag.String("model", envOr("LOCALIA_MODEL", ""), "modelo a usar; si está vacío, usa el primero con vision o el primero de la lista")
 		noConfirm  = flag.Bool("yes", false, "no pedir confirmación antes de ejecutar una acción")
 		modelTools = flag.Bool("tools", true, "permitir al modelo pedir herramientas")
@@ -249,7 +253,8 @@ func firstLine(s string) string {
 
 // Workspace confina todas las rutas a una carpeta base.
 type Workspace struct {
-	root string // absoluta, sin enlaces resueltos
+	root     string // absoluta, sin enlaces resueltos
+	rootReal string // raíz con enlaces resueltos, para comprobar contención
 }
 
 func NewWorkspace(root string) *Workspace {
@@ -257,11 +262,47 @@ func NewWorkspace(root string) *Workspace {
 	if err != nil {
 		abs = root
 	}
-	return &Workspace{root: abs}
+	real := abs
+	if resolved, err := evalSymlinksAllowMissing(abs); err == nil {
+		real = resolved
+	}
+	return &Workspace{root: abs, rootReal: real}
 }
 
-// safePath resuelve path dentro de la carpeta base. Rechaza salidas con .. y
-// rutas absolutas fuera de la base.
+// evalSymlinksAllowMissing resuelve los enlaces simbólicos de la parte
+// existente de la ruta y conserva los componentes que aún no existen.
+func evalSymlinksAllowMissing(p string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err == nil {
+		return resolved, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	parent := filepath.Dir(p)
+	if parent == p {
+		return "", err
+	}
+	realParent, err := evalSymlinksAllowMissing(parent)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(realParent, filepath.Base(p)), nil
+}
+
+// withinRoot indica si real está dentro de root.
+func withinRoot(root, real string) bool {
+	rel, err := filepath.Rel(root, real)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// safePath resuelve path dentro de la carpeta base. Rechaza salidas con ..,
+// rutas absolutas fuera de la base y enlaces simbólicos que apunten fuera.
+// Devuelve la ruta real (con enlaces resueltos) para que las operaciones de
+// archivo no vuelvan a seguir un enlace.
 func (w *Workspace) safePath(p string) (string, error) {
 	if p == "" {
 		return "", fmt.Errorf("falta la ruta")
@@ -273,14 +314,17 @@ func (w *Workspace) safePath(p string) (string, error) {
 	} else {
 		full = filepath.Join(w.root, clean)
 	}
-	rel, err := filepath.Rel(w.root, full)
+	if !withinRoot(w.root, full) {
+		return "", fmt.Errorf("la ruta %q sale de la carpeta de trabajo", p)
+	}
+	real, err := evalSymlinksAllowMissing(full)
 	if err != nil {
 		return "", fmt.Errorf("ruta no válida: %s", p)
 	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("la ruta %q sale de la carpeta de trabajo", p)
+	if !withinRoot(w.rootReal, real) {
+		return "", fmt.Errorf("la ruta %q sale de la carpeta de trabajo mediante un enlace simbólico", p)
 	}
-	return full, nil
+	return real, nil
 }
 
 // Execute corre una herramienta por su nombre.
@@ -340,7 +384,12 @@ func (w *Workspace) readFile(args map[string]any) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	info, err := os.Stat(full)
+	f, err := openNoFollow(full, os.O_RDONLY, 0)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	info, err := f.Stat()
 	if err != nil {
 		return "", err
 	}
@@ -350,9 +399,12 @@ func (w *Workspace) readFile(args map[string]any) (string, error) {
 	if info.Size() > 512*1024 {
 		return "", fmt.Errorf("archivo demasiado grande (%d bytes)", info.Size())
 	}
-	data, err := os.ReadFile(full)
+	data, err := io.ReadAll(io.LimitReader(f, 512*1024+1))
 	if err != nil {
 		return "", err
+	}
+	if len(data) > 512*1024 {
+		return "", fmt.Errorf("archivo demasiado grande")
 	}
 	return string(data), nil
 }
@@ -366,8 +418,23 @@ func (w *Workspace) writeFile(args map[string]any) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+	// Revalidar tras crear el directorio: un enlace simbólico pudo aparecer
+	// como padre. openNoFollow evita seguir un enlace en el último componente.
+	realFull, err := evalSymlinksAllowMissing(full)
+	if err != nil || !withinRoot(w.rootReal, realFull) {
+		return "", fmt.Errorf("la ruta sale de la carpeta de trabajo")
+	}
+	f, err := openNoFollow(full, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
 		return "", err
+	}
+	_, werr := f.WriteString(content)
+	cerr := f.Close()
+	if werr != nil {
+		return "", werr
+	}
+	if cerr != nil {
+		return "", cerr
 	}
 	return fmt.Sprintf("Escrito %d caracteres en %s", len(content), strArg(args, "path")), nil
 }

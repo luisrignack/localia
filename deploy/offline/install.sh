@@ -98,10 +98,14 @@ docker image inspect "$NGINX_IMAGE" >/dev/null
 echo
 echo "==> 3/6 Preparando la configuración"
 if [[ ! -f localia.env ]]; then
-  cp localia.env.example localia.env
+  if [[ -f localia.env.example ]]; then
+    cp localia.env.example localia.env
+  else
+    die "no se encuentra localia.env ni localia.env.example en el paquete"
+  fi
 fi
-chmod 600 localia.env
-chmod 600 certs/tls.key
+chmod 600 localia.env certs/tls.key 2>/dev/null || true
+chmod 600 localia-data.tar 2>/dev/null || true
 
 # Valores que docker compose pasa a la plantilla de Nginx. Se reescriben en
 # cada instalación para que el redirect y el server_name sigan al bundle.conf.
@@ -110,19 +114,53 @@ set_env .env HTTPS_PORT_SUFFIX "$HTTPS_PORT_SUFFIX"
 set_env .env HTTP_PORT "$HTTP_PORT"
 set_env .env HTTPS_PORT "$HTTPS_PORT"
 
+# Docker no hereda /etc/hosts de la VM. Si el LDS se resuelve ahí (o defines
+# LDAP_HOST_IP), el script genera docker-compose.override.yml con extra_hosts.
+# Si /etc/hosts no tiene la entrada, sigue sin tocar nada y avisa.
+if [[ -f scripts/docker-hosts.sh ]]; then
+  bash scripts/docker-hosts.sh localia.env docker-compose.override.yml
+fi
+
+# La CA del LDS debe viajar en el paquete: el contenedor no usa el almacén de
+# la VM. Si se activó LDAP_TLS_CA_FILE pero el archivo no vino, se avisa antes
+# de arrancar: si no, aparecería como un fallo de login difícil de diagnosticar.
+ldap_ca=$(grep -E '^LDAP_TLS_CA_FILE=' localia.env | tail -n 1 | cut -d= -f2- || true)
+if [[ -n "$ldap_ca" && ! -f ".${ldap_ca}" ]]; then
+  echo "Aviso: LDAP_TLS_CA_FILE=$ldap_ca pero falta en el paquete (.${ldap_ca})."
+  echo "       Copia ahí la cadena del LDS (CA-ETECSA + raíz) o comenta la variable."
+fi
+
 echo
 echo "==> 4/6 Restaurando volúmenes"
-docker volume create localia-data >/dev/null
+# En una reinstalación puede haber contenedores usando los volúmenes. SQLite
+# no admite dos escritores: se detienen antes de extraer datos o modelos.
+if docker compose ps -q 2>/dev/null | grep -q .; then
+  echo "    Deteniendo servicios existentes..."
+  docker compose stop
+fi
+# Se usa el volumen localia-data o, si LOCALIA_DATA_DIR apunta a una ruta
+# absoluta (volumen LUKS cifrado), ese directorio del host como bind mount.
+DATA_TARGET="${LOCALIA_DATA_DIR:-}"
+if [[ -z "$DATA_TARGET" && -f .env ]]; then
+  DATA_TARGET="$(grep -E '^LOCALIA_DATA_DIR=' .env | tail -n 1 | cut -d= -f2- || true)"
+fi
+DATA_TARGET="${DATA_TARGET:-localia-data}"
+if [[ "$DATA_TARGET" = /* ]]; then
+  mkdir -p "$DATA_TARGET"
+  chown 1000:1000 "$DATA_TARGET" 2>/dev/null || true
+else
+  docker volume create localia-data >/dev/null
+fi
 docker volume create ollama-data >/dev/null
 
 if [[ "$SKIP_DATA" -ne 1 ]]; then
-  if docker run --rm -v localia-data:/data --entrypoint sh "$LOCALIA_IMAGE" \
+  if docker run --rm -v "$DATA_TARGET:/data" --entrypoint sh "$LOCALIA_IMAGE" \
       -c 'test -f /data/localia.db' >/dev/null 2>&1 && [[ "$FORCE" -ne 1 ]]; then
-    die "el volumen localia-data ya contiene una base de datos. Usa --force para sobrescribirla o --skip-data para conservarla"
+    die "el almacén de datos ($DATA_TARGET) ya contiene una base de datos. Usa --force para sobrescribirla o --skip-data para conservarla"
   fi
   if tar -tf localia-data.tar | grep -q .; then
     docker run --rm --user root \
-      -v localia-data:/data -v "$BUNDLE":/backup \
+      -v "$DATA_TARGET:/data" -v "$BUNDLE":/backup \
       --entrypoint sh "$LOCALIA_IMAGE" \
       -c 'cd /data && tar -xf /backup/localia-data.tar && chown -R node:node /data'
   else
@@ -172,10 +210,19 @@ echo
 echo "Instalación terminada."
 echo
 echo "  URL:        $HTTPS_URL"
-echo "  Datos:      volumen Docker localia-data"
+if [[ "$DATA_TARGET" = /* ]]; then
+  echo "  Datos:      bind mount $DATA_TARGET (cifrado si está sobre LUKS)"
+else
+  echo "  Datos:      volumen Docker localia-data"
+fi
 echo "  Modelos:    volumen Docker ollama-data"
 echo "  CA para clientes: $BUNDLE/certs/ca.crt"
 echo
 echo "Distribuye certs/ca.crt a los navegadores de los usuarios para que no"
 echo "aparezca el aviso de certificado. Después comprueba que puedes iniciar"
-echo "sesión con un usuario existente."
+echo "sesión con un usuario existente; los administradores enrolarán MFA TOTP"
+echo "la primera vez que entren tras la migración."
+echo
+echo "Copia de seguridad cifrada:"
+echo "  sudo BACKUP_KEY_FILE=/etc/localia/backup.key ./scripts/backup-encrypted.sh"
+echo "Guarda la clave de backup fuera de esta VM. Ver LEEME.md, sección 10."

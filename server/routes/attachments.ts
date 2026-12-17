@@ -2,10 +2,12 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { authenticate } from '../security.ts';
 import * as store from '../store.ts';
-import { badRequest, notFound } from '../errors.ts';
+import { badRequest, HttpError, notFound } from '../errors.ts';
+import { config } from '../config.ts';
+import { checkUserRateLimit } from '../limits.ts';
+import { extractAttachmentInWorker } from '../documents/worker.ts';
 import {
   attachmentKindFor,
-  extractAttachmentText,
   isImageKind,
   sniffAttachmentKind,
   MAX_ATTACHMENT_BYTES,
@@ -15,7 +17,7 @@ import {
 const querySchema = z.object({ name: z.string().trim().min(1).max(200) });
 const paramsSchema = z.object({ id: z.string().min(8).max(64) });
 
-const IMAGE_MIME: Record<string, string> = {
+export const IMAGE_MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
   webp: 'image/webp',
@@ -49,7 +51,12 @@ export function toClientAttachment(row: store.AttachmentRecord): ClientAttachmen
 /** Nombre limpio: sin rutas ni caracteres de control. */
 function cleanFilename(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? name;
-  return base.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 200) || 'archivo';
+  return (
+    base
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .trim()
+      .slice(0, 200) || 'archivo'
+  );
 }
 
 export default async function attachmentRoutes(app: FastifyInstance): Promise<void> {
@@ -59,14 +66,27 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
     '/api/attachments',
     { preHandler: authenticate, bodyLimit: MAX_ATTACHMENT_BYTES + 4096 },
     async (req, reply) => {
+      const userId = req.auth!.user.id;
+
+      const limit = checkUserRateLimit(`attachments:${userId}`, config.attachmentRateLimit, 60_000);
+      if (!limit.ok) {
+        reply.header('retry-after', String(limit.retryAfterSeconds));
+        throw new HttpError(
+          429,
+          'Demasiadas subidas seguidas. Espera un momento antes de enviar otro archivo.',
+        );
+      }
+
       const { name } = querySchema.parse(req.query ?? {});
       const filename = cleanFilename(name);
       const expectedKind = attachmentKindFor(filename);
 
       if (!expectedKind) {
-        const ext = filename.includes('.') ? filename.slice(filename.lastIndexOf('.')).toLowerCase() : '(sin extensión)';
+        const ext = filename.includes('.')
+          ? filename.slice(filename.lastIndexOf('.')).toLowerCase()
+          : '(sin extensión)';
         throw badRequest(
-          `Formato no admitido (${ext}). Usa .docx, .xlsx, .pdf, .txt o una imagen (.png, .jpg, .webp, .gif).`
+          `Formato no admitido (${ext}). Usa .docx, .xlsx, .pdf, .txt o una imagen (.png, .jpg, .webp, .gif).`,
         );
       }
 
@@ -91,13 +111,24 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
           detail: filename,
         });
         throw badRequest(
-          'El contenido del archivo no coincide con su tipo. Solo se aceptan .docx, .xlsx, .pdf, texto real o imágenes (.png, .jpg, .webp, .gif).'
+          'El contenido del archivo no coincide con su tipo. Solo se aceptan .docx, .xlsx, .pdf, texto real o imágenes (.png, .jpg, .webp, .gif).',
+        );
+      }
+
+      // Cuota por usuario: se comprueba antes de guardar nada.
+      const quotaBytes = config.maxUserStorageMb * 1024 * 1024;
+      const usedBytes = store.getUserStorageBytes(userId);
+      if (usedBytes + body.length > quotaBytes) {
+        const usedMb = Math.round((usedBytes / (1024 * 1024)) * 10) / 10;
+        throw new HttpError(
+          413,
+          `Has alcanzado tu cuota de almacenamiento (${config.maxUserStorageMb} MB; usas ${usedMb} MB). Elimina archivos o conversaciones antiguas antes de subir más.`,
         );
       }
 
       if (isImageKind(expectedKind)) {
         const row = store.addAttachment({
-          userId: req.auth!.user.id,
+          userId,
           filename,
           kind: expectedKind,
           bytes: body.length,
@@ -110,10 +141,15 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
         return { attachment: toClientAttachment(row) };
       }
 
-      const extracted = await extractAttachmentText(filename, body);
+      let extracted: Awaited<ReturnType<typeof extractAttachmentInWorker>>;
+      try {
+        extracted = await extractAttachmentInWorker(filename, body);
+      } catch (err) {
+        throw badRequest(err instanceof Error ? err.message : 'No se pudo leer el archivo');
+      }
 
       const row = store.addAttachment({
-        userId: req.auth!.user.id,
+        userId,
         filename,
         kind: extracted.kind,
         bytes: body.length,
@@ -124,7 +160,7 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
 
       reply.code(201);
       return { attachment: toClientAttachment(row) };
-    }
+    },
   );
 
   // Sirve la imagen solo a su dueño autenticado.

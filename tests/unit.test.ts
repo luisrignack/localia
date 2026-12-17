@@ -11,20 +11,20 @@ process.env.DATA_DIR = dataDir;
 process.env.OLLAMA_URL = 'http://127.0.0.1:9';
 process.env.LOG_LEVEL = 'silent';
 
-const { hashPassword, hashPasswordAsync, verifyPassword, verifyPasswordAsync } = await import(
-  '../server/auth.ts'
-);
+const { hashPassword, hashPasswordAsync, verifyPassword, verifyPasswordAsync } =
+  await import('../server/auth.ts');
 const { ldapUserFilter } = await import('../server/ldap.ts');
+const { redactUrl, requestSerializer } = await import('../server/logging.ts');
 const { fitToContext } = await import('../server/routes/conversations.ts');
 const { db } = await import('../server/db.ts');
+const store = await import('../server/store.ts');
 const { detectDocumentKind, safeFilename } = await import('../server/documents/kind.ts');
 const { parseMarkdown, extractTitle } = await import('../server/documents/parse.ts');
 const { buildDocx } = await import('../server/documents/docx.ts');
 const { buildPptx } = await import('../server/documents/pptx.ts');
 const { buildShareMailto } = await import('../src/lib/share.ts');
-const { greetingFor, pickWelcomeQuestion, readRecentQuestions, rememberQuestion } = await import(
-  '../src/lib/greeting.ts'
-);
+const { greetingFor, pickWelcomeQuestion, readRecentQuestions, rememberQuestion } =
+  await import('../src/lib/greeting.ts');
 const { PROMPT_CARDS, PROMPT_CATEGORIES, PROMPT_BATCH_SIZE, promptBatchAt, nextPromptBatch } =
   await import('../src/lib/prompts.ts');
 
@@ -73,6 +73,27 @@ test('el filtro LDAP neutraliza los caracteres especiales', () => {
   assert.match(attack, /\(uid=\\2a\\29\\28uid=\\2a\)/);
 });
 
+test('los logs no conservan el token de los enlaces públicos', () => {
+  assert.equal(redactUrl('/api/shared/abc123'), '/api/shared/[redacted]');
+  assert.equal(
+    redactUrl('/api/shared/abc123/attachments/def456/content'),
+    '/api/shared/[redacted]/attachments/def456/content',
+  );
+  assert.equal(redactUrl('/api/shared/abc123?x=1'), '/api/shared/[redacted]?x=1');
+  assert.equal(redactUrl('/api/conversations/abc'), '/api/conversations/abc');
+  assert.equal(redactUrl('/api/status?token=secreto'), '/api/status?token=[redacted]');
+
+  const serialized = requestSerializer({
+    method: 'GET',
+    url: '/api/shared/token-real',
+    hostname: 'localia.lan',
+    ip: '10.0.0.5',
+    socket: { remotePort: 1234 },
+  });
+  assert.equal(serialized.url, '/api/shared/[redacted]');
+  assert.equal(serialized.method, 'GET');
+});
+
 test('fitToContext conserva el mensaje más reciente al recortar', () => {
   const messages = Array.from({ length: 4 }, (_, i) => ({
     role: i % 2 === 0 ? 'user' : 'assistant',
@@ -90,6 +111,31 @@ test('fitToContext no toca un historial que cabe', () => {
     { role: 'assistant', content: 'buenas' },
   ];
   assert.deepEqual(fitToContext(messages, 8192), messages);
+});
+
+test('fitToContext reserva espacio para el prompt de sistema', () => {
+  const messages = Array.from({ length: 8 }, () => ({
+    role: 'user' as const,
+    content: 'x'.repeat(3000),
+  }));
+  const withoutSystem = fitToContext(messages, 8192);
+  const withSystem = fitToContext(messages, 8192, { systemPrompt: 's'.repeat(6000) });
+  assert.ok(
+    withSystem.length < withoutSystem.length,
+    'el prompt de sistema debe reducir los mensajes que caben',
+  );
+});
+
+test('countAdmins no cuenta administradores desactivados', () => {
+  const before = store.countAdmins();
+  const admin = store.createUser({
+    username: 'admin.desactivado.test',
+    passwordHash: hashPassword('secreto-admin-test'),
+    role: 'admin',
+  });
+  assert.equal(store.countAdmins(), before + 1);
+  store.setUserDisabled(admin.id, true);
+  assert.equal(store.countAdmins(), before);
 });
 
 test('fitToContext siempre conserva al menos un mensaje', () => {
@@ -110,17 +156,20 @@ test('detecta peticiones de Word y PowerPoint en lenguaje natural', () => {
 });
 
 test('los nombres de archivo son seguros y legibles', () => {
-  assert.equal(safeFilename('Informe de situación: España 2026', 'docx'), 'informe-de-situacion-espana-2026.docx');
+  assert.equal(
+    safeFilename('Informe de situación: España 2026', 'docx'),
+    'informe-de-situacion-espana-2026.docx',
+  );
   assert.equal(safeFilename('***', 'pptx'), 'documento.pptx');
 });
 
 test('parseMarkdown extrae encabezados, listas, tablas y estilos', () => {
   const blocks = parseMarkdown(
-    '# Título\n\nTexto **negrita** y *cursiva*.\n\n- uno\n- dos\n\n| A | B |\n|---|---|\n| 1 | 2 |'
+    '# Título\n\nTexto **negrita** y *cursiva*.\n\n- uno\n- dos\n\n| A | B |\n|---|---|\n| 1 | 2 |',
   );
   assert.deepEqual(
     blocks.map((block) => block.type),
-    ['heading', 'paragraph', 'list', 'table']
+    ['heading', 'paragraph', 'list', 'table'],
   );
 
   const paragraph = blocks[1];
@@ -146,7 +195,10 @@ test('parseMarkdown extrae encabezados, listas, tablas y estilos', () => {
 test('extractTitle quita el título del cuerpo y usa un respaldo si no hay encabezados', () => {
   const withTitle = extractTitle(parseMarkdown('# Mi título\n\n## Sección\n\nHola'), 'Respaldo');
   assert.equal(withTitle.title, 'Mi título');
-  assert.equal(withTitle.blocks.some((block) => block.type === 'heading' && block.depth === 1), false);
+  assert.equal(
+    withTitle.blocks.some((block) => block.type === 'heading' && block.depth === 1),
+    false,
+  );
 
   const withoutTitle = extractTitle(parseMarkdown('Solo texto'), 'Respaldo');
   assert.equal(withoutTitle.title, 'Respaldo');
@@ -172,12 +224,20 @@ test('genera archivos .docx y .pptx válidos', async () => {
     'Todo correcto.',
   ].join('\n');
 
-  const docx = await buildDocx({ markdown, title: 'Informe de prueba', model: 'gemma4:e4b-it-qat' });
+  const docx = await buildDocx({
+    markdown,
+    title: 'Informe de prueba',
+    model: 'gemma4:e4b-it-qat',
+  });
   assert.ok(Buffer.isBuffer(docx));
   assert.deepEqual([...docx.subarray(0, 2)], [0x50, 0x4b]);
   assert.ok(docx.length > 2000);
 
-  const pptx = await buildPptx({ markdown, title: 'Informe de prueba', model: 'gemma4:e4b-it-qat' });
+  const pptx = await buildPptx({
+    markdown,
+    title: 'Informe de prueba',
+    model: 'gemma4:e4b-it-qat',
+  });
   assert.ok(Buffer.isBuffer(pptx));
   assert.deepEqual([...pptx.subarray(0, 2)], [0x50, 0x4b]);
   assert.ok(pptx.length > 2000);
@@ -197,7 +257,7 @@ test('el correo compartido incluye un enlace HTML y un texto plano de respaldo',
   const html = params.get('html-body') ?? '';
   assert.match(
     html,
-    /<a href="https:\/\/local\.example\/s\/token-1234567890">Abrir la conversación en el navegador<\/a>/
+    /<a href="https:\/\/local\.example\/s\/token-1234567890">Abrir la conversación en el navegador<\/a>/,
   );
   assert.match(html, /Prueba &lt;b&gt;/);
   assert.match(html, /IA Local de ETECSA/);
@@ -226,11 +286,11 @@ test('los lotes de sugerencias rotan y mezclan categorías', () => {
   const second = promptBatchAt(PROMPT_BATCH_SIZE);
   assert.notDeepEqual(
     first.map((card) => card.id),
-    second.map((card) => card.id)
+    second.map((card) => card.id),
   );
   assert.deepEqual(
     promptBatchAt(PROMPT_CARDS.length).map((card) => card.id),
-    first.map((card) => card.id)
+    first.map((card) => card.id),
   );
 
   const memory = new Map<string, string>();
@@ -244,7 +304,7 @@ test('los lotes de sugerencias rotan y mezclan categorías', () => {
   const b = nextPromptBatch('usuario-1', PROMPT_BATCH_SIZE, storage);
   assert.notDeepEqual(
     a.map((card) => card.id),
-    b.map((card) => card.id)
+    b.map((card) => card.id),
   );
 });
 
@@ -266,7 +326,7 @@ test('la interfaz usa la paleta corporativa y arranca en tema claro', async () =
 
   const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
   assert.match(html, /data-theme="light"/);
-  assert.match(html, /\/brand\/favicon\.png/);
+  assert.match(html, /\/brand\/favicon\.(?:png|gif)/);
 });
 
 test('los recursos de marca de ETECSA están disponibles en claro y oscuro', async () => {

@@ -35,7 +35,9 @@ export default function Thinking({ text, streaming }: Props) {
             <span>·</span>
           </span>
         )}
-        {!streaming && <span className="text-faint">· {text.length.toLocaleString('es-ES')} caracteres</span>}
+        {!streaming && (
+          <span className="text-faint">· {text.length.toLocaleString('es-ES')} caracteres</span>
+        )}
       </button>
 
       {open && (

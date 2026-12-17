@@ -16,6 +16,19 @@
 # contenedor `localia` si se recrea (nueva IP) sin reiniciar Nginx.
 resolver 127.0.0.11 valid=10s ipv6=off;
 
+# El token de /api/shared/<token> es una credencial bearer. Se sustituye en
+# el log de acceso para que no quede guardado en disco ni en los logs de
+# Docker.
+map $request_uri $localia_log_uri {
+    ~^/api/shared/[^/?#]+  /api/shared/[redacted];
+    default                $request_uri;
+}
+
+log_format localia '$remote_addr - $remote_user [$time_local] '
+                   '"$request_method $localia_log_uri $server_protocol" '
+                   '$status $body_bytes_sent "$http_referer" '
+                   '"$http_user_agent"';
+
 server {
     listen 80;
     # listen [::]:80;
@@ -45,6 +58,11 @@ server {
     server_tokens off;
     # La app permite adjuntos de hasta 15 MB; se deja margen.
     client_max_body_size 20m;
+
+    # /var/log/nginx/access.log es un symlink a stdout en la imagen oficial,
+    # así que se mantiene la salida de `docker logs` pero con el formato que
+    # redacta el token de los enlaces públicos.
+    access_log /var/log/nginx/access.log localia;
 
     # Opcional. Actívalo solo cuando el certificado y la CA interna sean
     # estables: HSTS impide saltarse el aviso de certificado en los clientes.

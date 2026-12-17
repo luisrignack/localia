@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// OllamaClient habla con Ollama (o con Localia, que expone /api/chat y
-// /api/tags con el mismo formato).
+// OllamaClient habla con Ollama o con otro servidor que exponga la misma
+// API (/api/chat y /api/tags). No usa la API propia del servidor de Localia.
 type OllamaClient struct {
 	base string
 	http *http.Client

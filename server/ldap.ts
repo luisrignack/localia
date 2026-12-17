@@ -122,7 +122,7 @@ async function findUserEntry(username: string): Promise<Record<string, unknown> 
 
   throw new LdapUnavailableError(
     `No se pudo consultar el directorio LDAP: ${lastError instanceof Error ? lastError.message : String(lastError)}`,
-    { cause: lastError }
+    { cause: lastError },
   );
 }
 
@@ -132,7 +132,10 @@ async function findUserEntry(username: string): Promise<Record<string, unknown> 
  * las credenciales no son válidas y lanza LdapUnavailableError si el
  * directorio no responde.
  */
-export async function authenticateLdap(username: string, password: string): Promise<LdapProfile | null> {
+export async function authenticateLdap(
+  username: string,
+  password: string,
+): Promise<LdapProfile | null> {
   if (!config.ldap.enabled) return null;
   if (!username || !password) return null;
 
@@ -151,7 +154,7 @@ export async function authenticateLdap(username: string, password: string): Prom
     if (err instanceof Error && /timeout|ECONN|socket|closed/i.test(err.message)) {
       throw new LdapUnavailableError(
         `No se pudo validar la contraseña en el directorio LDAP: ${err.message}`,
-        { cause: err }
+        { cause: err },
       );
     }
     return null;

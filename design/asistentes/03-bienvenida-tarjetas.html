@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Idea 03 · Bienvenida con tarjetas de asistente</title>
+    <link rel="stylesheet" href="assets/mock.css" />
+    <style>
+      /* Idea 03: lanzador central con tarjetas de cuadrados redondeados. */
+      .chat-scroll.launch {
+        background:
+          radial-gradient(680px 360px at 50% -8%, rgb(247 211 171 / 0.42), transparent 65%),
+          radial-gradient(420px 280px at 92% 12%, rgb(246 194 147 / 0.25), transparent 70%),
+          var(--w-canvas);
+      }
+      .launch-inner {
+        width: min(100%, 720px);
+        margin: 0 auto;
+        padding-top: 8px;
+      }
+      .launch-head {
+        text-align: center;
+        margin-bottom: 22px;
+      }
+      .launch-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        border: 1px solid #ecd4ba;
+        background: rgb(255 250 243 / 0.85);
+        color: #9a582c;
+        font-size: 10.5px;
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+      }
+      .launch-head h1 {
+        margin: 13px 0 6px;
+        font-size: clamp(25px, 3.4vw, 36px);
+        font-weight: 650;
+        letter-spacing: -0.04em;
+        line-height: 1.08;
+      }
+      .launch-head p {
+        margin: 0 auto;
+        max-width: 460px;
+        color: var(--w-soft);
+        font-size: 13.5px;
+      }
+      .launch-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+      .launch-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 11px;
+        padding: 14px;
+        border-radius: 19px;
+        border: 1px solid #ecd9c4;
+        background: rgb(255 253 249 / 0.92);
+        color: var(--w-ink);
+        text-align: left;
+        cursor: pointer;
+        box-shadow: 0 12px 28px -26px #80431f;
+        transition:
+          transform 0.17s ease,
+          border-color 0.17s ease,
+          box-shadow 0.17s ease,
+          background 0.17s ease;
+      }
+      .launch-card:hover {
+        transform: translateY(-2px);
+        border-color: #dcb492;
+        background: #fffbf5;
+        box-shadow: 0 18px 30px -24px #8d4a24;
+      }
+      .launch-card .tile {
+        width: 46px;
+        height: 46px;
+        border-radius: 15px;
+      }
+      .launch-card .tile svg {
+        width: 22px;
+        height: 22px;
+      }
+      .launch-card h2 {
+        margin: 0 0 3px;
+        font-size: 13.5px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+      .launch-card p {
+        margin: 0;
+        color: var(--w-soft);
+        font-size: 11.5px;
+        line-height: 1.45;
+      }
+      .launch-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        margin-top: 2px;
+      }
+      .launch-meta span {
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: #fbf0e2;
+        color: #8c5b38;
+        font-size: 10px;
+        font-weight: 500;
+      }
+      .launch-card.is-active {
+        border-color: #cf7b52;
+        background: linear-gradient(155deg, #fffaf3, #fbe7d4);
+        box-shadow:
+          0 18px 32px -24px #b3592e,
+          inset 0 0 0 1px rgb(207 123 82 / 0.2);
+      }
+      .launch-card.is-active::after {
+        content: '✓';
+        position: absolute;
+        top: 12px;
+        right: 12px;
+        width: 22px;
+        height: 22px;
+        display: grid;
+        place-items: center;
+        border-radius: 8px;
+        background: #c8613b;
+        color: #fff8ef;
+        font-size: 12px;
+        font-weight: 700;
+        box-shadow: 0 8px 14px -8px #a84420;
+      }
+      .launch-card.is-active .tile {
+        transform: rotate(-2deg);
+      }
+      .launch-card.general {
+        grid-column: 1 / -1;
+        flex-direction: row;
+        align-items: center;
+        gap: 13px;
+        padding: 13px 15px;
+        background: rgb(255 253 249 / 0.78);
+      }
+      .launch-card.general .tile {
+        width: 42px;
+        height: 42px;
+        border-radius: 14px;
+      }
+      .launch-card.general .copy {
+        flex: 1;
+        min-width: 0;
+      }
+      .launch-card.general h2 {
+        margin-bottom: 1px;
+      }
+      .launch-card.general .enter {
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        border-radius: 10px;
+        border: 1px solid var(--w-line);
+        background: #fff9f1;
+        color: #a1653e;
+        flex: none;
+      }
+      .launch-card.general.is-active {
+        background: #fff5e9;
+      }
+      .launch-actions {
+        display: flex;
+        justify-content: center;
+        margin-top: 16px;
+      }
+      .launch-actions .btn-quiet {
+        border-radius: 12px;
+      }
+      .composer-chip-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 8px;
+      }
+      .composer-chip-row .chip {
+        background: #fffaf3;
+        box-shadow: 0 8px 18px -14px #8d4a24;
+      }
+      @media (max-width: 720px) {
+        .launch-grid {
+          grid-template-columns: 1fr;
+        }
+        .launch-card.general {
+          grid-column: auto;
+        }
+        .launch-inner {
+          padding-top: 2px;
+        }
+      }
+    </style>
+  </head>
+  <body class="mock-body">
+    <div class="demo-strip">
+      <a class="demo-back" href="index.html">← Todas las ideas</a>
+      <span class="demo-num">Idea 03</span>
+      <strong>Bienvenida con tarjetas de asistente</strong>
+      <span class="demo-note"
+        >Lanzador central: tarjetas cálidas con cuadrado redondeado, descripción y ajustes del
+        rol</span
+      >
+      <span class="demo-spacer"></span>
+      <span class="demo-palette" aria-hidden="true">
+        <i style="background: #c8613b"></i><i style="background: #e0a24e"></i
+        ><i style="background: #f2c391"></i><i style="background: #fcebdc"></i>
+      </span>
+    </div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <img src="../../public/brand/etecsa-mark.png" alt="ETECSA" />
+          <div>
+            <span class="brand-title">IA Local</span>
+            <span class="brand-sub">ETECSA</span>
+          </div>
+        </div>
+        <div class="side-pad">
+          <button class="new-chat" type="button" data-action="new-chat">
+            <span data-icon="plus"></span> Nuevo chat
+          </button>
+        </div>
+        <div class="side-pad" style="padding-bottom: 2px">
+          <div class="side-search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              placeholder="Buscar conversaciones"
+              aria-label="Buscar conversaciones"
+            />
+          </div>
+        </div>
+        <nav class="history" aria-label="Historial de conversaciones">
+          <div class="hist-title">Hoy</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-k8s xs"><span data-icon="boxes"></span></span>
+            <span>Diagnóstico de pod en CrashLoopBackOff</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-tf xs"><span data-icon="layers"></span></span>
+            <span>Módulo de red en Terraform</span>
+          </button>
+          <div class="hist-title">Esta semana</div>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Explicar política de retención de logs</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-arch xs"><span data-icon="code"></span></span>
+            <span>Revisar acoplamiento del módulo de pagos</span>
+          </button>
+          <button class="hist-item" type="button">
+            <span class="mini-tile tile tone-general xs"><span data-icon="message"></span></span>
+            <span>Documentar API de inventario</span>
+          </button>
+        </nav>
+        <div class="side-foot">
+          <span class="avatar">LA</span>
+          <span style="flex: 1">ladmin</span>
+          <span class="badge-global">Admin</span>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <span class="topbar-title">Inicio</span>
+          <span class="topbar-sub" style="margin-left: auto">Elige con quién trabajar</span>
+          <span class="model-pill"><span class="status-dot"></span> gemma4:e2b-it-qat</span>
+        </header>
+
+        <div class="chat-scroll launch">
+          <div class="launch-inner">
+            <div class="launch-head">
+              <span class="launch-kicker"
+                ><span data-icon="sparkles" style="width: 13px; height: 13px"></span> Asistentes
+                Localia</span
+              >
+              <h1>¿Con quién quieres trabajar hoy?</h1>
+              <p>
+                Cada asistente trae su rol, instrucciones y ajustes listos. La conversación empieza
+                cuando envías el primer mensaje.
+              </p>
+            </div>
+
+            <div class="launch-grid">
+              <button
+                class="launch-card general js-assistant"
+                type="button"
+                data-assistant="general"
+                aria-pressed="false"
+              >
+                <span class="tile tone-general"><span data-icon="message"></span></span>
+                <span class="copy">
+                  <h2>Chat general</h2>
+                  <p>Preguntas libres, sin rol ni instrucciones predefinidas.</p>
+                </span>
+                <span class="enter" data-icon="arrow"></span>
+              </button>
+
+              <button
+                class="launch-card js-assistant is-active"
+                type="button"
+                data-assistant="k8s"
+                aria-pressed="true"
+              >
+                <span class="tile tone-k8s"><span data-icon="boxes"></span></span>
+                <div>
+                  <h2>Experto en Kubernetes</h2>
+                  <p>Diagnóstico SRE, YAML completos y avisos antes de acciones destructivas.</p>
+                </div>
+                <div class="launch-meta">
+                  <span>Global</span><span>temp 0.2</span><span>ctx 8192</span>
+                </div>
+              </button>
+
+              <button
+                class="launch-card js-assistant"
+                type="button"
+                data-assistant="tf"
+                aria-pressed="false"
+              >
+                <span class="tile tone-tf"><span data-icon="layers"></span></span>
+                <div>
+                  <h2>Terraform / IaC</h2>
+                  <p>Módulos, estado y planes revisados antes de aplicar cambios.</p>
+                </div>
+                <div class="launch-meta">
+                  <span>Privado</span><span>temp 0.15</span><span>ctx 16384</span>
+                </div>
+              </button>
+
+              <button
+                class="launch-card js-assistant"
+                type="button"
+                data-assistant="docker"
+                aria-pressed="false"
+              >
+                <span class="tile tone-docker"><span data-icon="container"></span></span>
+                <div>
+                  <h2>Docker &amp; Compose</h2>
+                  <p>Dockerfiles mínimos, redes, volúmenes y diagnóstico por capas.</p>
+                </div>
+                <div class="launch-meta">
+                  <span>Privado</span><span>temp 0.2</span><span>ctx 8192</span>
+                </div>
+              </button>
+
+              <button
+                class="launch-card js-assistant"
+                type="button"
+                data-assistant="arch"
+                aria-pressed="false"
+              >
+                <span class="tile tone-arch"><span data-icon="code"></span></span>
+                <div>
+                  <h2>Arquitecto de software</h2>
+                  <p>Diseño, trade-offs, refactorización y revisión con criterio.</p>
+                </div>
+                <div class="launch-meta">
+                  <span>Privado</span><span>temp 0.25</span><span>ctx 16384</span>
+                </div>
+              </button>
+            </div>
+
+            <div class="launch-actions">
+              <button class="btn-quiet" type="button" data-action="manage">
+                <span data-icon="settings" style="width: 14px; height: 14px"></span> Gestionar
+                asistentes
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer-box">
+            <div class="composer-chip-row">
+              <span class="chip">
+                <span class="tile xs tone-k8s" data-active-tone
+                  ><span data-icon="boxes" data-active-icon></span
+                ></span>
+                <span data-active-name>Experto en Kubernetes</span>
+              </span>
+            </div>
+            <div class="composer">
+              <textarea
+                rows="1"
+                data-composer
+                data-active-placeholder
+                placeholder="Pregunta a Experto en Kubernetes…"
+                aria-label="Mensaje"
+              ></textarea>
+              <button class="send-btn" type="button" aria-label="Enviar" data-action="send">
+                <span data-icon="send"></span>
+              </button>
+            </div>
+            <p class="footnote">
+              Maqueta estática · La tarjeta activa se refleja en el compositor.
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="assets/mock.js"></script>
+  </body>
+</html>

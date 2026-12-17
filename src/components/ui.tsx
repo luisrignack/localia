@@ -1,4 +1,9 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import type {
+  ButtonHTMLAttributes,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+} from 'react';
 import { cn } from '../lib/utils.ts';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger';
@@ -22,7 +27,13 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: Size;
 }
 
-export function Button({ variant = 'secondary', size = 'md', className, type = 'button', ...props }: ButtonProps) {
+export function Button({
+  variant = 'secondary',
+  size = 'md',
+  className,
+  type = 'button',
+  ...props
+}: ButtonProps) {
   return (
     <button
       type={type}
@@ -30,7 +41,7 @@ export function Button({ variant = 'secondary', size = 'md', className, type = '
         'inline-flex shrink-0 items-center rounded-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-45',
         variants[variant],
         sizes[size],
-        className
+        className,
       )}
       {...props}
     />
@@ -43,7 +54,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
       className={cn(
         'h-9 w-full rounded-sm border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint',
         'transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none',
-        className
+        className,
       )}
       {...props}
     />
@@ -56,7 +67,7 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
       className={cn(
         'control h-9 w-full rounded-sm border border-line bg-surface px-2.5 text-[13.5px] text-ink',
         'transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none',
-        className
+        className,
       )}
       {...props}
     >
@@ -65,7 +76,15 @@ export function Select({ className, children, ...props }: SelectHTMLAttributes<H
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <label className="block">
       <span className="mb-1.5 flex items-baseline justify-between gap-3 text-[12.5px] font-medium text-ink-soft">
@@ -80,8 +99,22 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
 export function Spinner({ size = 15 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" className="animate-spin" aria-hidden="true">
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" fill="none" opacity="0.18" />
-      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      <circle
+        cx="12"
+        cy="12"
+        r="9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        fill="none"
+        opacity="0.18"
+      />
+      <path
+        d="M21 12a9 9 0 0 0-9-9"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        fill="none"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }

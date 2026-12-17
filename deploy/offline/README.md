@@ -41,19 +41,30 @@ Si el puerto **443** de la VM ya está ocupado, prepara el paquete con
 `--https-port 8443` (y, si hace falta, `--http-port 8080`): la URL pasa a ser
 `https://ia.etecsa.cu:8443` y el instalador comprueba la salud en ese puerto.
 
-El script de preparación tarda bastante y necesita unos **15 GB libres**
-(imágenes + modelos + datos). Sustituye el dominio y la IP por los reales;
-los valores deben coincidir con el DNS/host que usarán los usuarios.
+El script de preparación tarda bastante y necesita unos **40 GB libres**
+(imagen, volumen temporal de modelos y tar final; el paquete ocupa ~18,6 GB).
+Si reutilizas un `ollama-models.tar` ya generado con `--keep-models`, bastan
+unos **5 GB**. Sustituye el dominio y la IP por los reales; los valores deben
+coincidir con el DNS/host que usarán los usuarios.
+
+> Si vas a entrar directamente por IP, pasa la IP como `--domain`
+> (`--domain 172.29.33.77`): el certificado incluirá `IP:172.29.33.77` y Nginx
+> usará esa IP como `server_name`. Para cubrir también un nombre, añádelo como
+> SAN adicional: `--domain 172.29.33.77 --ip ia.etecsa.cu`.
 
 ### Contenido de esta carpeta
 
 | Archivo | Para qué sirve |
 | --- | --- |
-| `README.md` | Esta guía paso a paso. |
+| `README.md` | Esta guía paso a paso (en el paquete se llama `LEEME.md`). |
 | `scripts/prepare-bundle.sh` | Construye/descarga todo y arma el paquete `bundle/` en la máquina con Internet. |
 | `install.sh` | Instala el paquete en la VM aislada (se copia al bundle). |
 | `scripts/generate-certs.sh` | Genera la CA interna y el certificado del servidor. |
-| `docker-compose.yml` | App + Ollama + Nginx, sin publicar puertos internos. |
+| `scripts/docker-hosts.sh` | Pasa a los contenedores las entradas de `/etc/hosts` que necesiten (por ejemplo el LDS); genera `docker-compose.override.yml`. |
+| `scripts/setup-encrypted-data.sh` | Crea un volumen LUKS2 cifrado en el host y lo monta para usarlo como `LOCALIA_DATA_DIR` (cifrado en reposo). |
+| `scripts/backup-encrypted.sh` | Copia consistente de datos (SQLite + documentos) cifrada con AES-256-GCM mediante `server/backup.ts`. |
+| `scripts/restore-encrypted.sh` | Restaura una copia `.lbackup` sobre el volumen o bind mount de datos. |
+| `docker-compose.yml` | App + Ollama + Nginx, sin publicar puertos internos. Soporta volumen Docker o bind mount cifrado. |
 | `nginx/localia.conf.template` | TLS, redirect con puerto alternativo, proxy SSE y conservación del `Host`. |
 | `localia.env.example` | Variables de la aplicación; se copia a `localia.env`. |
 | `native/` | Unidad systemd y ejemplo de Nginx del sistema para la opción sin Docker (se copia al paquete como referencia; la instalación automática usa Docker). |
@@ -73,7 +84,7 @@ lo copies a equipos no confiables. La clave `ca.key` se queda en
 
 | Componente | Artefacto | Tamaño aproximado |
 | --- | --- | --- |
-| Aplicación | Imagen Docker `localia:2.0.0` | ~400 MB |
+| Aplicación | Imagen Docker `localia:2.0.0` | ~900 MB |
 | Proxy TLS | Imagen `nginx:1.27-alpine` | ~50 MB |
 | Motor de modelos | Imagen `ollama/ollama:0.30.10` | ~1,5 GB |
 | Modelos | `gemma4:e4b-it-qat` (6,15 GB) + `gemma4:e2b-it-qat` (4,34 GB) + `gemma4:12b-it-qat` (7,0 GB) | ~17,5 GB |
@@ -174,6 +185,8 @@ docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.30.10 \
 
 ### 3.3 Exportar los modelos
 
+Las URL oficiales de descarga y las variantes QAT están en [`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md).
+
 Opción limpia: descargar solo los tres modelos permitidos en un volumen temporal.
 Necesita Internet en esta máquina.
 
@@ -208,6 +221,9 @@ docker run --rm -v rag_ollama_data:/models:ro -v "$PWD":/backup \
 El tar contiene `models/manifests` y `models/blobs`. En la VM se extrae en el
 volumen de Ollama; no hace falta volver a descargar nada.
 
+Al regenerar un paquete, `--keep-models` reutiliza el `ollama-models.tar` que
+ya exista en `--output` y evita volver a descargar/exportar los ~17,4 GB.
+
 ### 3.4 Copiar los datos
 
 Detén primero la instancia actual. Si corre con systemd:
@@ -233,6 +249,11 @@ tar -C data -cf localia-data.tar .
 
 Incluye `data/documents/`: ahí están los Word y PowerPoint ya generados.
 
+Si usas `prepare-bundle.sh`, este paso se hace con `VACUUM INTO` (sin detener la
+instancia) y, antes de empaquetar, se **borran las sesiones y se revocan los
+enlaces públicos** de la copia. Así el paquete no arrastra cookies ni enlaces
+válidos de la máquina de desarrollo; la base original no se modifica.
+
 ### 3.5 Generar los certificados TLS
 
 Para una red sin Internet no uses Let's Encrypt. Genera una **CA interna** y un
@@ -250,9 +271,11 @@ Salida en `deploy/offline/certs/`:
   necesita para emitir o renovar certificados.
 
 El certificado incluye `DNS:ia.etecsa.cu` y `IP:10.0.0.50`. Añade tantos SAN
-como necesites:
+como necesites. El primer valor es el `CN`: si los usuarios entran por IP, ponla
+primero.
 
 ```bash
+./deploy/offline/scripts/generate-certs.sh 172.29.33.77 ia.etecsa.cu
 ./deploy/offline/scripts/generate-certs.sh ia.etecsa.cu 10.0.0.50 localia.lan 10.0.0.51
 ```
 
@@ -348,6 +371,7 @@ Se necesita **Docker Compose v2** (`docker compose version`). Si solo hay
 ```bash
 cd /opt/localia-offline
 VERSION=2.0.0
+# También recorre el tar de modelos (~17,4 GB): puede tardar varios minutos.
 sha256sum -c SHA256SUMS
 
 # Con zstd
@@ -415,10 +439,42 @@ Los usuarios del directorio se crean la primera vez que inician sesión, con rol
 Usuario. Un administrador puede ascenderlos desde **Usuarios**. El directorio se
 consulta en modo solo lectura.
 
-La app debe resolver y alcanzar `lds.etecsa.cu` desde la red Docker. Si el
-certificado del LDS lo firmó una CA interna, copia su `.crt` en
-`certs/ldap-ca.crt` y añade `LDAP_TLS_CA_FILE=/certs/ldap-ca.crt` (el compose
-ya monta `./certs` en `/certs`). Reinicia después con `docker compose up -d`.
+La app debe resolver y alcanzar `lds.etecsa.cu` desde la red Docker. **Docker no
+hereda `/etc/hosts` de la VM**: si el nombre solo está resuelto ahí, el
+contenedor no lo encontrará. Por eso `install.sh` ejecuta
+`scripts/docker-hosts.sh`, que busca el nombre del `LDAP_URL` en `/etc/hosts` y,
+si lo encuentra, crea `docker-compose.override.yml` con la entrada
+`extra_hosts` correspondiente (Compose lo lee y fusiona solo).
+
+Si el DNS interno todavía no existe, añade la línea a `/etc/hosts` de la VM:
+
+```text
+10.1.2.3  lds.etecsa.cu
+```
+
+y vuelve a ejecutar el script (o define `LDAP_HOST_IP=10.1.2.3` en
+`localia.env`). Después aplica el cambio:
+
+```bash
+./scripts/docker-hosts.sh localia.env
+docker compose up -d
+```
+
+Cuando el DNS ya resuelva el nombre, borra `docker-compose.override.yml` y
+reinicia para volver a la resolución normal. El script también elimina el
+override si la entrada desaparece de `/etc/hosts`.
+
+Si el certificado del LDS lo firmó una CA interna, esa cadena debe viajar en el
+paquete: el contenedor **no usa el almacén de certificados de la VM** (Node trae
+su propio bundle y no incluye las CAs de ETECSA). `prepare-bundle.sh` copia
+`certs/ldap-ca.crt` (desde `deploy/offline/certs/` o desde `certs/` del
+repositorio) y `localia.env` activa `LDAP_TLS_CA_FILE=/certs/ldap-ca.crt`; el
+compose ya monta `./certs` en `/certs`.
+
+En este despliegue la cadena es `CA-ETECSA` (MINCOM) + raíz cubana. Si el LDS
+usara otra intermedia, añádela al mismo archivo. Si la CA no viene en el
+paquete, `install.sh` avisa al terminar la configuración. Tras cambiarla,
+reinicia con `docker compose up -d`.
 
 ### 4.4 Restaurar los volúmenes
 
@@ -452,8 +508,11 @@ Prueba de salud (con `-k` porque el cliente aún no confía en la CA):
 
 ```bash
 curl -k https://ia.etecsa.cu/api/health
-# {"ok":true,"ollama":"online","version":"0.30.10"}
+# {"ok":true}
 ```
+
+`/api/health` y `/api/status` sin sesión devuelven solo `{ "ok": true }` para no
+exponer versión ni estado de Ollama. La versión se consulta con sesión iniciada.
 
 Si el DNS interno todavía no resuelve desde la VM:
 
@@ -540,7 +599,14 @@ Nginx de la VM.
 
 - [ ] `https://ia.etecsa.cu` abre sin aviso de certificado.
 - [ ] Login con un usuario existente (los datos migrados conservan usuarios y
-      contraseñas).
+      contraseñas). Los usuarios comunes entran directo; un administrador
+      existente deberá verificar o enrolar su TOTP (las sesiones previas se
+      invalidaron al migrar).
+- [ ] Un administrador nuevo muestra el secreto TOTP una sola vez y exige el
+      código de 6 dígitos antes de dar sesión; otro administrador puede
+      restablecer su MFA desde **Usuarios**.
+- [ ] Una cuenta desactivada responde «Usuario o contraseña incorrectos»
+      (mismo mensaje que una contraseña errónea).
 - [ ] Enviar un mensaje y ver el streaming token a token.
 - [ ] Botón de detener y regenerar.
 - [ ] Cambiar de `gemma4:e4b-it-qat` a `gemma4:e2b-it-qat`; `ollama ps` muestra
@@ -658,28 +724,135 @@ Ajusta 80/443 a los puertos elegidos si usaste `--http-port`/`--https-port`.
 
 ---
 
-## 10. Copias de seguridad y actualizaciones
+## 10. Cifrado en reposo, copias de seguridad y actualizaciones
 
-Copia consistente con la app detenida:
+### 10.1 Cifrar el volumen de datos con LUKS
+
+Por defecto los datos viven en el volumen Docker `localia-data`, que no cifra
+el disco por sí mismo. **En producción el cifrado en reposo es obligatorio**:
+oculta un volumen LUKS2/dm-dcrypt o SQLCipher y define `ENCRYPTED_VOLUME=1` en
+el `.env`; sin esa variable la aplicación avisa al arrancar. El procedimiento
+recomendado crea en la VM un volumen LUKS2 y usa un bind mount en lugar del
+volumen Docker (SQLite sigue siendo el mismo; lo protege el sistema de
+archivos cifrado).
+
+**Opción A: instalación nueva con datos cifrados.**
 
 ```bash
-docker compose stop localia
-docker run --rm --user root \
-  -v localia-data:/data -v "$PWD":/backup localia:2.0.0 \
-  sh -c 'cd /data && tar -cf /backup/localia-data-$(date +%F).tar .'
-docker compose start localia
+cd /opt/localia-offline
+sudo ./scripts/setup-encrypted-data.sh
 ```
 
-Incluye también `localia.env`, `docker-compose.yml`, `nginx/` y `certs/`.
+El script:
+- requiere `cryptsetup`, `mkfs.ext4` y `mount` (instálalos desde el mirror
+  interno de la VM);
+- crea `/var/lib/localia-data.img` (50 GB por defecto; ajusta con
+  `VOLUME_FILE`, `VOLUME_SIZE_GB`, `MOUNT_DIR`) y pide dos veces una frase de
+  paso fuerte;
+- monta el volumen en `/var/lib/localia/data` y muestra las líneas para
+  `/etc/crypttab` y `/etc/fstab`.
 
-Para actualizar sin Internet:
+Añade al archivo `.env` del paquete (junto a `docker-compose.yml`):
+
+```dotenv
+LOCALIA_DATA_DIR=/var/lib/localia/data
+```
+
+y ejecuta `sudo ./install.sh`. `install.sh` y `backup-encrypted.sh` detectan
+`LOCALIA_DATA_DIR` y usan ese directorio del host como bind mount.
+
+Guarda la frase de paso y una copia del archivo contenedor fuera de la VM. Sin
+ellas los datos no se pueden recuperar. Comprueba el montaje tras reiniciar la
+VM (`mount | grep localia`) antes de arrancar la aplicación.
+
+**Opción B: migrar una instalación existente a LUKS.**
+
+```bash
+cd /opt/localia-offline
+sudo docker compose stop localia
+sudo ./scripts/setup-encrypted-data.sh
+```
+
+Copia los datos del volumen antiguo al directorio cifrado:
+
+```bash
+sudo docker run --rm --user root \
+  -v localia-data:/from -v /var/lib/localia/data:/to localia:2.0.0 \
+  sh -c 'cp -a /from/. /to/ && chown -R node:node /to'
+```
+
+Añade `LOCALIA_DATA_DIR=/var/lib/localia/data` al `.env` del paquete y arranca
+con `sudo docker compose up -d`. Cuando verifiques que todo funciona, puedes
+eliminar el volumen antiguo (`docker volume rm localia-data`). Haz antes una
+copia cifrada de seguridad.
+
+> Si el host usa `cryptsetup` interactivo y no hay consola al reiniciar, usa un
+> archivo de clave con permisos `600` en `/etc/localia/` o un dispositivo de
+> clave dedicado según la política de la organización. No guardes la clave en
+> el mismo disco que el volumen cifrado.
+
+### 10.2 Copias de seguridad cifradas
+
+Las copias se cifran con **AES-256-GCM** (`server/backup.ts`). El paquete
+`.lbackup` incluye un snapshot consistente de SQLite (`VACUUM INTO`) y
+`documents/`, sin `-wal`/`-shm` y sin dejar texto claro en disco temporal.
+
+Crea una clave de 32 bytes una sola vez (se guarda con permisos `600`) y
+cópiala **fuera de la VM** en un lugar seguro; no la guardes junto a las
+copias:
+
+```bash
+sudo mkdir -p /etc/localia && sudo chmod 700 /etc/localia
+sudo docker run --rm --user root \
+  -v /etc/localia:/keys localia:2.0.0 \
+  node server/backup.ts init-key --out /keys/backup.key
+```
+
+Haz la copia (la app puede seguir arrancada; se usa `VACUUM INTO`):
+
+```bash
+cd /opt/localia-offline
+sudo BACKUP_KEY_FILE=/etc/localia/backup.key ./scripts/backup-encrypted.sh
+```
+
+Las copias quedan en `backups/localia-AAAAMMDD-HHMMSS.lbackup` (permisos
+`600`). El script usa el volumen `localia-data` o el bind mount
+`LOCALIA_DATA_DIR` definido en `.env`.
+
+**Rotación recomendada:** 7 copias diarias, 4 semanales y 3 mensuales,
+almacenadas fuera de la VM (por ejemplo en un NAS o medio extraíble cifrado).
+Verifica periódicamente una restauración en un entorno de prueba y rota la
+clave solo si sospechas compromiso (las copias antiguas dejarán de abrirse).
+
+**Restauración:**
+
+```bash
+cd /opt/localia-offline
+sudo docker compose stop localia
+sudo BACKUP_KEY_FILE=/etc/localia/backup.key \
+  ./scripts/restore-encrypted.sh backups/localia-AAAAMMDD-HHMMSS.lbackup
+sudo docker compose start localia
+```
+
+La restauración sobrescribe los archivos de la copia y borra los WAL/SHM
+antiguos de SQLite; si quieres conservar los datos actuales, haz antes otra
+copia. Una clave incorrecta o un archivo alterado hacen fallar la restauración
+sin escribir datos.
+
+Guarda también `localia.env`, `docker-compose.yml`, `.env`, `nginx/` y
+`certs/` en un lugar seguro: no contienen datos de usuarios, pero son
+necesarios para reconstruir el despliegue (y `certs/tls.key` es sensible).
+
+### 10.3 Actualizar sin Internet
 
 1. En la máquina conectada: `docker build -t localia:2.1.0 .`.
 2. `docker save localia:2.1.0 | zstd > localia-2.1.0.tar.zst`.
-3. En la VM: `zstd -d ... | docker load`, cambia `LOCALIA_IMAGE` y
+3. Haz una copia cifrada antes de migrar.
+4. En la VM: `zstd -d ... | docker load`, actualiza `LOCALIA_IMAGE` y
    `docker compose up -d`.
-4. Conserva la imagen anterior para volver atrás. Las migraciones de SQLite se
-   aplican al arrancar; haz una copia antes.
+5. Conserva la imagen anterior para volver atrás. Las migraciones de SQLite se
+   aplican al arrancar; al añadir MFA de administradores se invalidan las
+   sesiones de administrador existentes para forzar el enrolamiento TOTP.
 
 Nunca uses `docker compose down -v`: borra los volúmenes de datos y modelos.
 

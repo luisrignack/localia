@@ -13,7 +13,9 @@ export function formatDuration(ns: number | null | undefined): string {
   return `${(ms / 1000).toFixed(1)} s`;
 }
 
-export function tokensPerSecond(stats: { evalCount?: number | null; evalDuration?: number | null } | null): string {
+export function tokensPerSecond(
+  stats: { evalCount?: number | null; evalDuration?: number | null } | null,
+): string {
   if (!stats?.evalCount || !stats.evalDuration) return '';
   const seconds = stats.evalDuration / 1e9;
   if (seconds <= 0) return '';
@@ -25,7 +27,11 @@ export function formatClock(iso: string): string {
 }
 
 export function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+  return new Date(iso).toLocaleDateString('es-ES', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 function startOfDay(date: Date): number {
@@ -34,7 +40,7 @@ function startOfDay(date: Date): number {
 
 /** Agrupa conversaciones como ChatGPT: Hoy, Ayer, Últimos 7 días, Últimos 30 días, Más antiguas. */
 export function groupByDate<T extends { updatedAt: string; pinned: boolean }>(
-  conversations: T[]
+  conversations: T[],
 ): Array<{ label: string; items: T[] }> {
   const today = startOfDay(new Date());
   const day = 86_400_000;
@@ -58,7 +64,9 @@ export function groupByDate<T extends { updatedAt: string; pinned: boolean }>(
   }
 
   const order = ['Fijadas', 'Hoy', 'Ayer', 'Últimos 7 días', 'Últimos 30 días', 'Más antiguas'];
-  return order.filter((label) => groups.has(label)).map((label) => ({ label, items: groups.get(label)! }));
+  return order
+    .filter((label) => groups.has(label))
+    .map((label) => ({ label, items: groups.get(label)! }));
 }
 
 export function conversationLabel(conversation: { title: string; preview?: string }): string {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Download, Menu, SlidersHorizontal } from 'lucide-react';
-import type { Conversation, ModelInfo } from '../lib/types.ts';
+import { ChevronDown, Download, Menu, PanelRight, SlidersHorizontal } from 'lucide-react';
+import type { Assistant, Conversation, ModelInfo } from '../lib/types.ts';
+import { AssistantTile } from './AssistantTile.tsx';
 import { Select } from './ui.tsx';
 import { cn } from '../lib/utils.ts';
 
@@ -18,6 +19,10 @@ interface Props {
   onRenameTitle: (title: string) => void;
   onOpenSettings: () => void;
   onExport: (format: 'md' | 'json') => void;
+  /** 05 · selector compacto de asistente en la cabecera. */
+  assistantSwitcher?: { assistant: Assistant | null; onOpen: () => void } | null;
+  /** 06 · botón para plegar o abrir el panel lateral derecho. */
+  panelToggle?: { open: boolean; onToggle: () => void } | null;
 }
 
 export default function TopBar({
@@ -34,6 +39,8 @@ export default function TopBar({
   onRenameTitle,
   onOpenSettings,
   onExport,
+  assistantSwitcher,
+  panelToggle,
 }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
@@ -70,7 +77,7 @@ export default function TopBar({
         onClick={onOpenSidebar}
         className={cn(
           'rounded-sm p-2 text-muted transition hover:bg-surface-2 hover:text-ink',
-          !sidebarCollapsed && 'md:hidden'
+          !sidebarCollapsed && 'md:hidden',
         )}
         aria-label={sidebarCollapsed ? 'Mostrar historial' : 'Abrir historial'}
         title={sidebarCollapsed ? 'Mostrar historial' : 'Abrir historial'}
@@ -81,7 +88,7 @@ export default function TopBar({
       <span
         className={cn(
           'grid h-6 w-6 shrink-0 place-items-center rounded-md bg-white ring-1 ring-line',
-          sidebarCollapsed ? 'md:grid' : 'md:hidden'
+          sidebarCollapsed ? 'md:grid' : 'md:hidden',
         )}
       >
         <img src="/brand/etecsa-mark.png" alt="ETECSA" className="h-4 w-4 object-contain" />
@@ -107,7 +114,7 @@ export default function TopBar({
           disabled={!conversation}
           className={cn(
             'min-w-0 flex-1 truncate rounded-sm px-1.5 py-1 text-left text-[13.5px] font-medium transition',
-            conversation ? 'hover:bg-surface-2' : 'text-faint'
+            conversation ? 'hover:bg-surface-2' : 'text-faint',
           )}
           title={conversation ? 'Renombrar conversación' : undefined}
         >
@@ -115,8 +122,45 @@ export default function TopBar({
         </button>
       )}
 
+      {assistantSwitcher && (
+        <button
+          type="button"
+          onClick={assistantSwitcher.onOpen}
+          className="as-switcher shrink-0"
+          aria-label={`Asistente activo: ${assistantSwitcher.assistant?.name ?? 'Chat general'}. Abrir paleta de asistentes`}
+          title="Cambiar de asistente (Ctrl / ⌘ + K)"
+        >
+          <AssistantTile assistant={assistantSwitcher.assistant} size="xs" />
+          <span className="as-switcher-name hidden min-[430px]:inline">
+            {assistantSwitcher.assistant?.name ?? 'Chat general'}
+          </span>
+          <ChevronDown size={13} className="shrink-0 text-[var(--as-faint)]" aria-hidden="true" />
+        </button>
+      )}
+
+      {panelToggle && (
+        <button
+          type="button"
+          onClick={panelToggle.onToggle}
+          className={cn(
+            'rounded-sm p-2 text-muted transition hover:bg-surface-2 hover:text-ink',
+            panelToggle.open && 'bg-surface-2 text-ink',
+          )}
+          aria-label={
+            panelToggle.open ? 'Ocultar panel de asistentes' : 'Mostrar panel de asistentes'
+          }
+          aria-pressed={panelToggle.open}
+          title={panelToggle.open ? 'Ocultar panel de asistentes' : 'Mostrar panel de asistentes'}
+        >
+          <PanelRight size={16} />
+        </button>
+      )}
+
       <span
-        className={cn('hidden h-2 w-2 shrink-0 rounded-full sm:block', online ? 'bg-cyan' : 'bg-danger')}
+        className={cn(
+          'hidden h-2 w-2 shrink-0 rounded-full sm:block',
+          online ? 'bg-cyan' : 'bg-danger',
+        )}
         title={online ? 'Ollama conectado' : 'Ollama sin conexión'}
       />
 

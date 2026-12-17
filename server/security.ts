@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { csrfCookie, csrfValid, resolveSession, sameOrigin, sessionCookie } from './auth.ts';
 import { CSRF_COOKIE, SESSION_COOKIE } from './config.ts';
+import * as store from './store.ts';
 
 export function securityPlugin(app: FastifyInstance): void {
   app.decorateRequest('auth', null);
@@ -42,5 +43,11 @@ export async function requireAdmin(req: FastifyRequest, reply: FastifyReply): Pr
   if (reply.sent) return;
   if (req.auth?.user.role !== 'admin') {
     await reply.code(403).send({ error: 'Se requiere rol de administrador' });
+    return;
+  }
+  if (store.getAdminMfaRequired() && !req.auth.user.mfaEnabled) {
+    await reply
+      .code(403)
+      .send({ error: 'El doble factor está activado: vuelve a iniciar sesión y enrola TOTP' });
   }
 }

@@ -52,7 +52,7 @@ let versionCache: { at: number; value: string | null } | null = null;
 export async function ollamaVersion(): Promise<string | null> {
   if (versionCache && Date.now() - versionCache.at < VERSION_TTL_MS) return versionCache.value;
 
-  let value: string | null = null;
+  let value: string | null;
   try {
     const data = await getJson<{ version?: string }>('/api/version');
     value = data.version ?? null;
@@ -93,7 +93,12 @@ export async function listModels(): Promise<OllamaModel[]> {
 }
 
 export function isAllowedModel(name: string): boolean {
-  return typeof name === 'string' && name.length > 0 && name.length <= 200 && config.modelRegex.test(name);
+  return (
+    typeof name === 'string' &&
+    name.length > 0 &&
+    name.length <= 200 &&
+    config.modelRegex.test(name)
+  );
 }
 
 /**
@@ -133,7 +138,10 @@ export interface ChatChunk {
  * Envía un chat a Ollama y devuelve un iterador de trozos NDJSON.
  * El `signal` permite cancelar la generación cuando el cliente se desconecta.
  */
-export async function* chatStream(payload: unknown, signal: AbortSignal): AsyncGenerator<ChatChunk> {
+export async function* chatStream(
+  payload: unknown,
+  signal: AbortSignal,
+): AsyncGenerator<ChatChunk> {
   const res = await fetch(`${config.ollamaUrl}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/x-ndjson' },

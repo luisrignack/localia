@@ -41,8 +41,13 @@ test('flujo completo de autenticación, permisos e historial', async () => {
 
   const status = await app.inject({ method: 'GET', url: '/api/status' });
   assert.equal(status.statusCode, 200);
-  assert.equal(json(status).setupRequired, true);
-  assert.equal(json(status).authenticated, false);
+  assert.deepEqual(json(status), { ok: true }, 'sin sesión solo se expone {ok:true}');
+  assert.equal(json(status).setupRequired, undefined);
+  assert.equal(json(status).authenticated, undefined);
+
+  const health = await app.inject({ method: 'GET', url: '/api/health' });
+  assert.equal(health.statusCode, 200);
+  assert.deepEqual(json(health), { ok: true });
 
   const csrf = readCookie(status.headers['set-cookie'], 'localia_csrf');
   assert.ok(csrf, 'status debe emitir la cookie CSRF');
@@ -54,10 +59,11 @@ test('flujo completo de autenticación, permisos e historial', async () => {
     payload: { username: 'admin', password: 'secreto-admin-123', displayName: 'Administradora' },
   });
   assert.equal(setup.statusCode, 200, setup.body);
+  assert.equal(json(setup).mfaRequired, undefined);
   assert.equal(json(setup).user.role, 'admin');
 
   const adminSession = readCookie(setup.headers['set-cookie'], 'localia_session');
-  const adminCsrf = readCookie(setup.headers['set-cookie'], 'localia_csrf');
+  const adminCsrf = readCookie(setup.headers['set-cookie'], 'localia_csrf') ?? csrf;
   assert.ok(adminSession);
   assert.ok(adminCsrf);
 
@@ -114,7 +120,11 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   assert.equal(conversation.temperature, 0.5);
   assert.equal(conversation.numCtx, 4096);
 
-  store.addMessage({ conversationId: conversation.id, role: 'user', content: 'Háblame de la sucesión de Fibonacci' });
+  store.addMessage({
+    conversationId: conversation.id,
+    role: 'user',
+    content: 'Háblame de la sucesión de Fibonacci',
+  });
 
   const adminId = json(setup).user.id;
   const assistantMessage = store.addMessage({
@@ -140,7 +150,10 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   });
   assert.equal(download.statusCode, 200);
   assert.match(download.headers['content-type'] as string, /wordprocessingml/);
-  assert.match(download.headers['content-disposition'] as string, /attachment; filename="sucesion-de-fibonacci.docx"/);
+  assert.match(
+    download.headers['content-disposition'] as string,
+    /attachment; filename="sucesion-de-fibonacci.docx"/,
+  );
   assert.equal(download.rawPayload.length, savedDocument.bytes);
 
   const withDocument = await app.inject({
@@ -149,14 +162,17 @@ test('flujo completo de autenticación, permisos e historial', async () => {
     headers: { cookie: adminCookies },
   });
   assert.equal(withDocument.statusCode, 200);
-  const attached = json(withDocument).messages.find((message: any) => message.id === assistantMessage.id);
+  const attached = json(withDocument).messages.find(
+    (message: any) => message.id === assistantMessage.id,
+  );
   assert.equal(attached.document.id, savedDocument.id);
   assert.equal(attached.document.kind, 'docx');
 
   const convertible = store.addMessage({
     conversationId: conversation.id,
     role: 'assistant',
-    content: '# Resumen\n\n## Datos\n\n- Uno\n- Dos\n\nLa conversión debe funcionar sin llamar a Ollama.',
+    content:
+      '# Resumen\n\n## Datos\n\n- Uno\n- Dos\n\nLa conversión debe funcionar sin llamar a Ollama.',
     model: conversation.model,
   });
 
@@ -192,7 +208,11 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   assert.equal(convertSwitch.statusCode, 200);
   assert.equal(json(convertSwitch).created, true);
   assert.equal(json(convertSwitch).document.kind, 'docx');
-  assert.equal(existsSync(documentPath(converted.id, 'pptx')), false, 'el formato anterior se elimina');
+  assert.equal(
+    existsSync(documentPath(converted.id, 'pptx')),
+    false,
+    'el formato anterior se elimina',
+  );
 
   const convertUser = await app.inject({
     method: 'POST',
@@ -256,7 +276,7 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   assert.equal(
     json(publicView).messages.find((message: any) => message.id === assistantMessage.id).document,
     undefined,
-    'el enlace público no expone documentos privados'
+    'el enlace público no expone documentos privados',
   );
   assert.equal(publicView.headers['x-robots-tag'], 'noindex, nofollow');
 
@@ -269,7 +289,7 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   // Un enlace vencido ya no se puede abrir.
   db.prepare('UPDATE conversations SET share_expires_at = ? WHERE id = ?').run(
     new Date(Date.now() - 1000).toISOString(),
-    conversation.id
+    conversation.id,
   );
   const expiredShare = await app.inject({ method: 'GET', url: `/api/shared/${shareToken2}` });
   assert.equal(expiredShare.statusCode, 404, 'el enlace vencido da 404');
@@ -334,7 +354,11 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   });
   assert.equal(foreignConvert.statusCode, 404);
 
-  const users = await app.inject({ method: 'GET', url: '/api/admin/users', headers: { cookie: adminCookies } });
+  const users = await app.inject({
+    method: 'GET',
+    url: '/api/admin/users',
+    headers: { cookie: adminCookies },
+  });
   assert.equal(users.statusCode, 200);
   assert.equal(json(users).users.length, 2);
 
@@ -346,7 +370,11 @@ test('flujo completo de autenticación, permisos e historial', async () => {
   });
   assert.equal(resetBob.statusCode, 200);
 
-  const stale = await app.inject({ method: 'GET', url: '/api/me', headers: { cookie: bobCookies } });
+  const stale = await app.inject({
+    method: 'GET',
+    url: '/api/me',
+    headers: { cookie: bobCookies },
+  });
   assert.equal(stale.statusCode, 401, 'cambiar la contraseña invalida las sesiones');
 
   /* ------------------------------- roles ------------------------------- */
@@ -414,7 +442,10 @@ test('flujo completo de autenticación, permisos e historial', async () => {
     headers: { cookie: `localia_csrf=${adminCsrf}`, 'x-csrf-token': adminCsrf! },
     payload: { username: 'ldap.prueba', password: 'cualquiera' },
   });
-  assert.ok(ldapLogin.statusCode === 401 || ldapLogin.statusCode === 503, `cod=${ldapLogin.statusCode}`);
+  assert.ok(
+    ldapLogin.statusCode === 401 || ldapLogin.statusCode === 503,
+    `cod=${ldapLogin.statusCode}`,
+  );
 
   /* ------------------- desactivar cuenta y auditoría ------------------- */
 
@@ -433,10 +464,18 @@ test('flujo completo de autenticación, permisos e historial', async () => {
     headers: { cookie: `localia_csrf=${adminCsrf}`, 'x-csrf-token': adminCsrf! },
     payload: { username: 'bob', password: 'nueva-clave-bob' },
   });
-  assert.equal(disabledLogin.statusCode, 403, 'una cuenta desactivada no puede entrar');
-  assert.match(json(disabledLogin).error, /desactivada/i);
+  assert.equal(disabledLogin.statusCode, 401, 'una cuenta desactivada no puede entrar');
+  assert.equal(
+    json(disabledLogin).error,
+    'Usuario o contraseña incorrectos',
+    'el mensaje no debe revelar que la cuenta existe y está desactivada',
+  );
 
-  const auditRes = await app.inject({ method: 'GET', url: '/api/admin/audit?limit=100', headers: { cookie: adminCookies } });
+  const auditRes = await app.inject({
+    method: 'GET',
+    url: '/api/admin/audit?limit=100',
+    headers: { cookie: adminCookies },
+  });
   assert.equal(auditRes.statusCode, 200);
   const events = (json(auditRes).entries as Array<{ event: string }>).map((e) => e.event);
   assert.ok(events.includes('login_ok'), 'el registro guarda los inicios de sesión');
@@ -492,7 +531,7 @@ test('renueva la sesión deslizante y reemite las cookies', async () => {
   // Deja la sesión a punto de caducar para forzar la renovación.
   db.prepare('UPDATE sessions SET expires_at = ? WHERE id = ?').run(
     new Date(Date.now() + 60_000).toISOString(),
-    row.id
+    row.id,
   );
 
   const res = await app.inject({
@@ -511,7 +550,7 @@ test('renueva la sesión deslizante y reemite las cookies', async () => {
   };
   assert.ok(
     new Date(updated.expires_at).getTime() > Date.now() + 29 * 86_400_000,
-    'la expiración debe extenderse casi por completo'
+    'la expiración debe extenderse casi por completo',
   );
 });
 
@@ -564,6 +603,10 @@ test('bloqueo tras 3 fallos y desbloqueo por el admin', async () => {
   assert.equal(blocked.statusCode, 429, 'con la cuenta bloqueada ni la clave buena entra');
   const attempt = store.getLoginAttempt('victima');
   assert.ok(attempt?.lockedUntil, 'la cuenta quedó bloqueada tras 3 fallos');
+  assert.ok(
+    store.getLoginLockInfo('victima').lastLockAt,
+    'el panel de administración puede mostrar la última fecha de bloqueo',
+  );
 
   // El admin desbloquea y la clave buena vuelve a entrar.
   const adminUser = store.findUserByUsername('admin');
@@ -572,7 +615,10 @@ test('bloqueo tras 3 fallos y desbloqueo por el admin', async () => {
   const unlock = await app.inject({
     method: 'POST',
     url: `/api/admin/users/${user.id}/unlock`,
-    headers: { cookie: `localia_session=${studio.token}; localia_csrf=test-bloqueo`, 'x-csrf-token': 'test-bloqueo' },
+    headers: {
+      cookie: `localia_session=${studio.token}; localia_csrf=test-bloqueo`,
+      'x-csrf-token': 'test-bloqueo',
+    },
   });
   assert.equal(unlock.statusCode, 200, unlock.body);
   assert.equal(store.getLoginAttempt('victima'), null, 'el desbloqueo borra el bloqueo');
@@ -600,7 +646,11 @@ test('el usuario común queda forzado al modelo e2b y el admin puede fijar otro'
 
   // Sin modelo guardado, el valor por defecto es e2b.
   db.prepare("DELETE FROM app_settings WHERE key = 'default_model'").run();
-  let current = await app.inject({ method: 'GET', url: '/api/admin/settings/default-model', headers: { cookie: adminCookies } });
+  let current = await app.inject({
+    method: 'GET',
+    url: '/api/admin/settings/default-model',
+    headers: { cookie: adminCookies },
+  });
   assert.equal(current.statusCode, 200, current.body);
   assert.equal(json(current).model, 'gemma4:e2b-it-qat');
 
@@ -622,8 +672,28 @@ test('el usuario común queda forzado al modelo e2b y el admin puede fijar otro'
     payload: { model: 'gemma4:e4b-it-qat' },
   });
   assert.equal(created.statusCode, 201, created.body);
-  assert.equal(json(created).conversation.model, 'gemma4:e2b-it-qat', 'el usuario común no elige el modelo');
+  assert.equal(
+    json(created).conversation.model,
+    'gemma4:e2b-it-qat',
+    'el usuario común no elige el modelo',
+  );
   const commonConversationId = json(created).conversation.id as string;
+
+  // El contexto de un usuario común está acotado aunque el modelo admita más.
+  const tooMuchContext = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers: commonHeaders,
+    payload: { model: 'gemma4:e2b-it-qat', numCtx: 131072 },
+  });
+  assert.equal(tooMuchContext.statusCode, 400, tooMuchContext.body);
+  const tooMuchPatch = await app.inject({
+    method: 'PATCH',
+    url: `/api/conversations/${commonConversationId}`,
+    headers: commonHeaders,
+    payload: { numCtx: 131072 },
+  });
+  assert.equal(tooMuchPatch.statusCode, 400, tooMuchPatch.body);
 
   // Tampoco puede cambiarlo después con PATCH.
   const patched = await app.inject({
@@ -674,7 +744,11 @@ test('el usuario común queda forzado al modelo e2b y el admin puede fijar otro'
     payload: { model: 'gemma4:e2b-it-qat' },
   });
   assert.equal(restored.statusCode, 200, restored.body);
-  current = await app.inject({ method: 'GET', url: '/api/admin/settings/default-model', headers: { cookie: adminCookies } });
+  current = await app.inject({
+    method: 'GET',
+    url: '/api/admin/settings/default-model',
+    headers: { cookie: adminCookies },
+  });
   assert.equal(json(current).model, 'gemma4:e2b-it-qat');
 });
 
