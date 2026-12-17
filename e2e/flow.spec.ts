@@ -41,6 +41,10 @@ test('primer arranque, adjunto, chat y documento Word', async ({ page }) => {
   // El administrador activa el doble factor desde Usuarios y configuración.
   await page.getByRole('button', { name: /@admin\.e2e/ }).click();
   await page.getByText('Usuarios y configuración').click();
+  await page.getByRole('radio', { name: /Riel vertical de iconos/ }).click();
+  await expect(
+    page.getByText(/Estilo de asistentes aplicado: Riel vertical de iconos/),
+  ).toBeVisible();
   const mfaSwitch = page.getByRole('switch', { name: 'Exigir doble factor a administradores' });
   await expect(mfaSwitch).toHaveAttribute('aria-checked', 'false');
   await Promise.all([page.waitForNavigation(), mfaSwitch.click()]);

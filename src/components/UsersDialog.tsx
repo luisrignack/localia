@@ -277,10 +277,12 @@ export default function UsersDialog({ open, currentUser, onClose, onLayoutChange
     }
   };
 
-  const saveAssistantLayout = async () => {
+  const applyAssistantLayout = async (layout: AssistantLayout) => {
+    if (savingLayout || layout === savedLayout) return;
+    setLayoutValue(layout);
     setSavingLayout(true);
     try {
-      const data = await api.setAssistantLayout(layoutValue);
+      const data = await api.setAssistantLayout(layout);
       setLayoutValue(data.layout);
       setSavedLayout(data.layout);
       const option = ASSISTANT_LAYOUT_OPTIONS.find((item) => item.id === data.layout);
@@ -288,6 +290,7 @@ export default function UsersDialog({ open, currentUser, onClose, onLayoutChange
       onLayoutChange?.(data.layout);
       await load();
     } catch (err) {
+      setLayoutValue(savedLayout);
       push(
         err instanceof ApiError ? err.message : 'No se pudo cambiar el estilo de los asistentes',
         'error',
@@ -422,13 +425,14 @@ export default function UsersDialog({ open, currentUser, onClose, onLayoutChange
               <Palette size={14} /> Estilo de los asistentes
             </h3>
             <p className="mb-3 text-[12.5px] text-muted">
-              Elige cómo ven todos los usuarios los asistentes en Localia. El chat general, tu
-              historial y la gestión de asistentes siguen disponibles en cualquiera de los estilos.
+              Elige cómo ven todos los usuarios los asistentes en Localia: el cambio se aplica al
+              instante y queda guardado. El chat general, tu historial y la gestión de asistentes
+              siguen disponibles en cualquiera de los estilos.
             </p>
             <div className="rounded-md border border-line bg-surface-2/50 p-3">
               <AssistantLayoutPicker
                 value={layoutValue}
-                onChange={setLayoutValue}
+                onChange={applyAssistantLayout}
                 disabled={savingLayout}
               />
               <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -445,13 +449,9 @@ export default function UsersDialog({ open, currentUser, onClose, onLayoutChange
                     ) : null;
                   })()}
                 </p>
-                <Button
-                  variant="primary"
-                  onClick={saveAssistantLayout}
-                  disabled={savingLayout || layoutValue === savedLayout}
-                >
-                  {savingLayout ? 'Guardando…' : 'Guardar estilo'}
-                </Button>
+                <span className="shrink-0 text-[11.5px] text-faint">
+                  {savingLayout ? 'Aplicando…' : 'Guardado automático'}
+                </span>
               </div>
             </div>
           </section>
