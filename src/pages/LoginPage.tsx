@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { Loader2, LockKeyhole } from 'lucide-react';
+import { Loader2, LockKeyhole, Moon, Sun } from 'lucide-react';
 import { api, ApiError } from '../lib/api.ts';
 import type { User } from '../lib/types.ts';
-import { Button } from '../components/ui.tsx';
+import { useTheme } from '../lib/theme.tsx';
 
 interface Props {
   setup?: boolean;
@@ -11,7 +11,8 @@ interface Props {
   onAuthenticated: (user: User) => void;
 }
 
-export default function LoginPage({ setup = false, notice, onAuthenticated }: Props) {
+export default function LoginPage({ setup = false, version, notice, onAuthenticated }: Props) {
+  const { theme, toggle } = useTheme();
   const [setupMode, setSetupMode] = useState(setup);
   const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
@@ -78,289 +79,247 @@ export default function LoginPage({ setup = false, notice, onAuthenticated }: Pr
     }
   };
 
-  const inputClass =
-    'h-11 w-full rounded-md border border-line bg-surface px-3 text-[13.5px] text-ink placeholder:text-faint transition focus:border-cyan focus:ring-2 focus:ring-cyan/20 focus:outline-none';
-  const labelClass =
-    'mb-1.5 flex items-baseline justify-between gap-3 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted';
-
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas px-5 py-6 sm:px-10 sm:py-9">
-      <header className="flex items-center justify-between gap-4">
-        <img src="/brand/etecsa-logo.png" alt="ETECSA" className="h-8 w-auto dark:hidden" />
-        <img
-          src="/brand/etecsa-logo-dark.png"
-          alt="ETECSA"
-          className="hidden h-8 w-auto dark:block"
-        />
-        <span className="rounded-full border border-line px-2.5 py-0.5 text-[11px] text-faint">
-          Red local
-        </span>
-      </header>
-
-      <div className="flex flex-1 items-center">
-        <div className="mx-auto grid w-full max-w-5xl gap-10 py-10 lg:grid-cols-[1.15fr_0.85fr] lg:items-center lg:gap-20 lg:py-0">
-          <div className="max-w-xl">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">
-              IA Local
-            </p>
-            <h1 className="mt-3 text-[36px] font-semibold leading-[1.03] tracking-[-0.035em] text-ink-soft sm:text-[46px]">
-              {mfa ? (
-                <>
-                  Verifica
-                  <br />
-                  tu <span className="text-accent">identidad</span>
-                </>
-              ) : setupMode ? (
-                <>
-                  Crea la cuenta
-                  <br />
-                  de <span className="text-accent">administrador</span>
-                </>
-              ) : (
-                <>
-                  Accede a
-                  <br />
-                  <span className="text-accent">IA Local</span>
-                </>
-              )}
-            </h1>
-            <span className="mt-5 block h-[3px] w-11 rounded-full bg-cyan" aria-hidden="true" />
-            <p className="mt-5 max-w-[36ch] text-[14px] leading-relaxed text-muted">
-              {mfa
-                ? 'Los administradores deben confirmar el acceso con un código TOTP de su aplicación de autenticación.'
-                : setupMode
-                  ? 'Es el primer arranque de la plataforma. Esta cuenta tendrá permisos de administración.'
-                  : 'Modelos de lenguaje que se ejecutan dentro de la red de ETECSA. Las conversaciones no salen de la infraestructura.'}
-            </p>
+    <div className="login-shell">
+      <aside className="login-rail" aria-label="Marca IA Local">
+        <img src="/brand/etecsa-mark-dark.png" alt="ETECSA" className="login-rail-mark" />
+        <span className="login-rail-text">IA Local · ETECSA</span>
+        <div className="login-rail-bottom">
+          <button
+            type="button"
+            className="login-rail-theme"
+            onClick={toggle}
+            aria-label={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+            title={theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro'}
+          >
+            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+          <div className="login-rail-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
           </div>
+        </div>
+      </aside>
 
-          {mfa ? (
-            <form
-              onSubmit={verifyMfa}
-              noValidate
-              className="w-full max-w-[340px] justify-self-start lg:justify-self-center"
-            >
-              {mfa.setupRequired && (
-                <div className="mb-4 rounded-md border border-line bg-surface-2/60 p-3 text-[12.5px] leading-relaxed text-muted">
-                  <p className="font-medium text-ink">
-                    Configura tu aplicación de autenticación (TOTP)
-                  </p>
-                  <p className="mt-1">
-                    Añade esta cuenta en Google Authenticator, FreeOTP o similar e introduce el
-                    código de 6 dígitos.
-                  </p>
-                  {mfa.secret && (
-                    <p
-                      className="mt-2 break-all rounded-sm bg-surface px-2 py-1.5 font-mono text-[12px] text-ink"
-                      aria-label="Secreto TOTP"
-                    >
-                      {mfa.secret}
-                    </p>
-                  )}
-                  {mfa.otpauthUrl && (
-                    <p className="mt-2 break-all text-[10.5px] text-faint">
-                      URI otpauth: {mfa.otpauthUrl}
-                    </p>
-                  )}
-                </div>
-              )}
-              <label className="block">
-                <span className={labelClass}>Código de verificación</span>
-                <input
-                  value={mfaCode}
-                  onChange={(event) =>
-                    setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))
-                  }
-                  className={inputClass}
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  autoFocus
-                  required
-                  minLength={6}
-                  maxLength={6}
-                  placeholder="000000"
-                />
-              </label>
-              {error && (
-                <p
-                  className="mt-3.5 rounded-sm bg-danger/10 px-3 py-2 text-[12.5px] leading-relaxed text-danger"
-                  role="alert"
-                >
-                  {error}
-                </p>
-              )}
-              <Button
-                type="submit"
-                variant="primary"
-                className="mt-5 h-11 w-full justify-center text-[14px]"
-                disabled={loading}
-              >
-                {loading ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <LockKeyhole size={15} />
-                )}
-                Verificar y entrar
-              </Button>
-              <p className="mt-3 text-center text-[11.5px] text-faint">
-                <button
-                  type="button"
-                  className="hover:text-ink"
-                  onClick={() => {
-                    setMfa(null);
-                    setMfaCode('');
-                    setPassword('');
-                    setError('');
-                  }}
-                >
-                  Volver a iniciar sesión
-                </button>
+      <main className="login-main">
+        <div className="login-body">
+          <section className="login-copy">
+            <div>
+              <h1 className="login-title">
+                Tu red.
+                <br />
+                <em>Tus modelos.</em>
+                <br />
+                Tus datos.
+              </h1>
+              <p className="login-lead">
+                Una plataforma de IA que vive dentro de ETECSA. Nada viaja fuera de la
+                infraestructura.
               </p>
-            </form>
-          ) : (
-            <form
-              onSubmit={submit}
-              noValidate
-              className="w-full max-w-[340px] justify-self-start lg:justify-self-center"
-            >
-              <label className="block">
-                <span className={labelClass}>Usuario</span>
-                <input
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  className={inputClass}
-                  autoComplete="username"
-                  autoFocus
-                  required
-                  minLength={3}
-                  maxLength={32}
-                  placeholder="tu.usuario"
-                />
-              </label>
+            </div>
+            <div className="login-meta">
+              <span>Plataforma interna de ETECSA</span>
+              <span>Sin internet</span>
+              <span>{version ? `Localia ${version}` : 'Red local'}</span>
+            </div>
+          </section>
 
-              {setupMode && (
-                <label className="mt-3.5 block">
-                  <span className={labelClass}>
-                    Nombre visible
-                    <span className="font-normal normal-case tracking-normal text-faint">
-                      opcional
-                    </span>
-                  </span>
-                  <input
-                    value={displayName}
-                    onChange={(event) => setDisplayName(event.target.value)}
-                    className={inputClass}
-                    autoComplete="name"
-                    maxLength={60}
-                    placeholder="Tu nombre"
-                  />
-                </label>
-              )}
-
-              <label className="mt-3.5 block">
-                <span className={labelClass}>
-                  Contraseña
-                  {setupMode && (
-                    <span className="font-normal normal-case tracking-normal text-faint">
-                      mínimo 8 caracteres
-                    </span>
-                  )}
-                </span>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  className={inputClass}
-                  autoComplete={setupMode ? 'new-password' : 'current-password'}
-                  required
-                  minLength={setupMode ? 8 : 1}
-                />
-              </label>
-
-              {setupMode && (
-                <label className="mt-3.5 block">
-                  <span className={labelClass}>Repetir contraseña</span>
-                  <input
-                    type="password"
-                    value={confirm}
-                    onChange={(event) => setConfirm(event.target.value)}
-                    className={inputClass}
-                    autoComplete="new-password"
-                    required
-                  />
-                </label>
-              )}
-
-              {notice && !error && (
-                <p
-                  className="mt-3.5 rounded-sm bg-accent-soft px-3 py-2 text-[12.5px] text-accent"
-                  role="status"
-                >
-                  {notice}
+          <section className="login-panel">
+            {mfa ? (
+              <form onSubmit={verifyMfa} noValidate className="login-card">
+                <h2 className="login-card-title">Verificación</h2>
+                <p className="login-card-sub">
+                  {mfa.setupRequired
+                    ? 'Configura tu app TOTP y confirma el acceso'
+                    : 'Código de tu aplicación de autenticación'}
                 </p>
-              )}
-
-              {error && (
-                <p
-                  className="mt-3.5 rounded-sm bg-danger/10 px-3 py-2 text-[12.5px] leading-relaxed text-danger"
-                  role="alert"
-                >
-                  {error}
-                </p>
-              )}
-
-              <Button
-                type="submit"
-                variant="primary"
-                className="mt-5 h-11 w-full justify-center text-[14px]"
-                disabled={loading}
-              >
-                {loading ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <LockKeyhole size={15} />
+                {mfa.setupRequired && (
+                  <div className="login-mfa-box">
+                    <p className="login-mfa-title">
+                      Configura tu aplicación de autenticación (TOTP)
+                    </p>
+                    <p className="mt-1">
+                      Añade esta cuenta en Google Authenticator, FreeOTP o similar e introduce el
+                      código de 6 dígitos.
+                    </p>
+                    {mfa.secret && (
+                      <p className="login-mfa-secret" aria-label="Secreto TOTP">
+                        {mfa.secret}
+                      </p>
+                    )}
+                    {mfa.otpauthUrl && (
+                      <p className="login-mfa-uri">URI otpauth: {mfa.otpauthUrl}</p>
+                    )}
+                  </div>
                 )}
-                {setupMode ? 'Crear administrador' : 'Entrar'}
-              </Button>
-
-              <p className="mt-3 text-center text-[11.5px] text-faint">
-                {setupMode ? (
+                <label className="login-field">
+                  <span className="login-label">Código de verificación</span>
+                  <input
+                    value={mfaCode}
+                    onChange={(event) =>
+                      setMfaCode(event.target.value.replace(/\D/g, '').slice(0, 6))
+                    }
+                    className="login-input"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    required
+                    minLength={6}
+                    maxLength={6}
+                    placeholder="000000"
+                  />
+                </label>
+                {error && (
+                  <p className="login-alert login-alert-error" role="alert">
+                    {error}
+                  </p>
+                )}
+                <button type="submit" className="login-submit" disabled={loading}>
+                  {loading ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <LockKeyhole size={15} />
+                  )}
+                  Verificar y entrar
+                </button>
+                <p className="login-hint">
                   <button
                     type="button"
-                    className="hover:text-ink"
                     onClick={() => {
-                      setSetupMode(false);
+                      setMfa(null);
+                      setMfaCode('');
+                      setPassword('');
                       setError('');
-                      setConfirm('');
                     }}
                   >
-                    Ya hay una cuenta configurada: volver al inicio de sesión
+                    Volver a iniciar sesión
                   </button>
-                ) : (
-                  <>
-                    Las cuentas las crea un administrador ·{' '}
+                </p>
+              </form>
+            ) : (
+              <form onSubmit={submit} noValidate className="login-card">
+                <h2 className="login-card-title">{setupMode ? 'Primer arranque' : 'Acceso'}</h2>
+                <p className="login-card-sub">
+                  {setupMode ? 'Crea la cuenta de administración' : 'Cuenta local o de directorio'}
+                </p>
+
+                <label className="login-field">
+                  <span className="login-label">Usuario</span>
+                  <input
+                    value={username}
+                    onChange={(event) => setUsername(event.target.value)}
+                    className="login-input"
+                    autoComplete="username"
+                    autoFocus
+                    required
+                    minLength={3}
+                    maxLength={32}
+                    placeholder="tu.usuario"
+                  />
+                </label>
+
+                {setupMode && (
+                  <label className="login-field">
+                    <span className="login-label">
+                      Nombre visible
+                      <small>opcional</small>
+                    </span>
+                    <input
+                      value={displayName}
+                      onChange={(event) => setDisplayName(event.target.value)}
+                      className="login-input"
+                      autoComplete="name"
+                      maxLength={60}
+                      placeholder="Tu nombre"
+                    />
+                  </label>
+                )}
+
+                <label className="login-field">
+                  <span className="login-label">
+                    Contraseña
+                    {setupMode && <small>mínimo 8 caracteres</small>}
+                  </span>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    className="login-input"
+                    autoComplete={setupMode ? 'new-password' : 'current-password'}
+                    required
+                    minLength={setupMode ? 8 : 1}
+                  />
+                </label>
+
+                {setupMode && (
+                  <label className="login-field">
+                    <span className="login-label">Repetir contraseña</span>
+                    <input
+                      type="password"
+                      value={confirm}
+                      onChange={(event) => setConfirm(event.target.value)}
+                      className="login-input"
+                      autoComplete="new-password"
+                      required
+                    />
+                  </label>
+                )}
+
+                {notice && !error && (
+                  <p className="login-alert login-alert-info" role="status">
+                    {notice}
+                  </p>
+                )}
+
+                {error && (
+                  <p className="login-alert login-alert-error" role="alert">
+                    {error}
+                  </p>
+                )}
+
+                <button type="submit" className="login-submit" disabled={loading}>
+                  {loading ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <LockKeyhole size={15} />
+                  )}
+                  {setupMode ? 'Crear administrador' : 'Entrar'}
+                </button>
+
+                <p className="login-hint">
+                  {setupMode ? (
                     <button
                       type="button"
-                      className="hover:text-ink"
                       onClick={() => {
-                        setSetupMode(true);
+                        setSetupMode(false);
                         setError('');
+                        setConfirm('');
                       }}
                     >
-                      Primer arranque
+                      Ya hay una cuenta configurada: volver al inicio de sesión
                     </button>
-                  </>
-                )}
-              </p>
-            </form>
-          )}
+                  ) : (
+                    <>
+                      Las cuentas las crea un administrador ·{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSetupMode(true);
+                          setError('');
+                        }}
+                      >
+                        Primer arranque
+                      </button>
+                    </>
+                  )}
+                </p>
+                {!setupMode && <p className="login-card-foot">Sesión cifrada · 8 h</p>}
+              </form>
+            )}
+          </section>
         </div>
-      </div>
-
-      <footer className="flex flex-col gap-1 text-[11px] text-faint sm:flex-row sm:items-center sm:justify-between">
-        <span>Plataforma interna de ETECSA</span>
-        <span>Todo se ejecuta en tu red local</span>
-      </footer>
+      </main>
     </div>
   );
 }
