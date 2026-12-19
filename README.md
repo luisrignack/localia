@@ -12,7 +12,7 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 - **Código resaltado** con Shiki (temas claro/oscuro), copia al portapapeles y lenguajes detectados automáticamente.
 - **Multiusuario** con roles `admin`/`user`. Las cuentas las crea un administrador; no hay registro abierto.
 - **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos con caducidad deslizante, inactividad (8 h) y **límite absoluto** (30 días), cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general. El **doble factor (MFA TOTP)** para administradores está desactivado por defecto y puede activarse o desactivarse desde **Usuarios y configuración**; las cuentas desactivadas reciben el mismo error genérico que unas credenciales incorrectas.
-- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, solo `gemma4*`). Al cambiar de modelo, el anterior se descarga de memoria si no hay generaciones en curso.
+- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, `gemma4*` y `minico-m2*`). Al cambiar de modelo, el anterior se descarga de memoria si no hay generaciones en curso.
 - **Edición de mensajes**: desde el lápiz de cualquier mensaje propio se corrige el texto, se descartan los turnos posteriores y se regenera la respuesta.
 - **Citas de adjuntos**: cuando el modelo usa un archivo adjunto lo cita como `[Fuente: nombre]` y la respuesta muestra chips con las fuentes citadas.
 - **Panel de consumo** (administradores): respuestas, tokens de entrada/salida, tiempo total y desglose por usuario y modelo.
@@ -29,6 +29,11 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 
 - **Node.js 24 o superior** (usa *type stripping* nativo y `node:sqlite`).
 - **Ollama** accesible desde el servidor (por defecto `http://127.0.0.1:11434`).
+- Modelos con **razonamiento visible** y soporte de herramientas, como
+  `gemma4:e2b-it-qat`/`e4b-it-qat` (con visión y audio) y
+  `minico-m2:1.7b-q8_0` (1,7B Q8_0, el más rápido y ligero; sin visión ni
+  audio). Consulta [`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md) para instalar o
+  importar modelos.
 - **OpenSSL** solo para generar los certificados autofirmados de desarrollo.
 - Opcional: Nginx o Caddy si prefieres terminar TLS en un proxy.
 
@@ -39,7 +44,7 @@ Si buscas alternativas de modelos para CPU sin GPU, hay una lista de cuantizacio
 ```bash
 npm install
 npm run certs:dev         # CA local + certificado para localhost en certs/
-cp .env.example .env      # ajusta HOST, OLLAMA_URL y MODEL_PATTERN
+cp .env.example .env      # ajusta HOST, OLLAMA_URL y MODEL_PATTERN (incluye Minico)
 npm run build
 npm start                 # https://127.0.0.1:9443
 ```
@@ -93,7 +98,7 @@ En resumen: se construyen las imágenes y se descargan los modelos en una máqui
 | `WEB_DIR` | `./dist` | Directorio del frontend compilado. |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | URL de Ollama. |
 | `OLLAMA_TIMEOUT_MS` | `10000` | Timeout de las consultas de modelos/versión. |
-| `MODEL_PATTERN` | `^gemma4` | Regex de los modelos visibles y aceptados. |
+| `MODEL_PATTERN` | `^(gemma4\|minico-m2)` | Regex de los modelos visibles y aceptados. |
 | `UNLOAD_ON_MODEL_SWITCH` | `1` | Descarga el modelo anterior al cambiarlo en una conversación. |
 | `DEFAULT_USER_MODEL` | `gemma4:e2b-it-qat` | Modelo de los usuarios comunes si no hay otro guardado en la base. |
 | `DEFAULT_MODEL` | vacío | Fija el modelo de los usuarios comunes por entorno (tiene menos prioridad que la base). |

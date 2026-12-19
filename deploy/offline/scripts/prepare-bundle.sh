@@ -26,14 +26,16 @@ VERSION="${VERSION:-$(node -p "require('./package.json').version" 2>/dev/null ||
 DOMAIN="${DOMAIN:-localia.lan}"
 OUT="${OUT:-$ROOT/deploy/offline/bundle}"
 NGINX_IMAGE="${NGINX_IMAGE:-nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10}"
-OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.30.10@sha256:bfc9c6d53cc6989aa5131a6fde6b162b2802d4d337657f3253b5f69579bddeee}"
+OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.40.24}"
 MODELS_VOLUME="${MODELS_VOLUME:-}"
+MINICO_GGUF="${MINICO_GGUF:-}"
 HTTP_PORT="${HTTP_PORT:-80}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 FORCE=0
 KEEP_MODELS=0
 IPS=()
-MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat gemma4:12b-it-qat)
+DEFAULT_MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat gemma4:12b-it-qat minico-m2:1.7b-q8_0)
+MODELS=("${DEFAULT_MODELS[@]}")
 
 usage() {
   cat <<'EOF'
@@ -43,8 +45,9 @@ Opciones:
   --domain NOMBRE    Nombre DNS del certificado y de Nginx (defecto: localia.lan)
   --ip IP            IP adicional del certificado (repetible)
   --version X.Y.Z    Etiqueta de la imagen de la app (defecto: package.json)
-  --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto e4b, e2b y 12b)
+  --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto gemma4 e4b/e2b/12b y minico-m2)
   --models-volume V  Reutiliza un volumen Docker de Ollama ya descargado
+  --minico-gguf RUTA GGUF de Minico M2 para importarlo en un volumen temporal
   --keep-models      Reutiliza $OUT/ollama-models.tar si ya existe (no vuelve a exportar)
   --http-port N      Puerto HTTP publicado en la VM (defecto: 80)
   --https-port N     Puerto HTTPS publicado en la VM (defecto: 443; usa 8443 si está ocupado)
@@ -53,7 +56,7 @@ Opciones:
   -h, --help         Muestra esta ayuda
 
 Variables equivalentes: VERSION, DOMAIN, OUT, NGINX_IMAGE, OLLAMA_IMAGE,
-MODELS_VOLUME, HTTP_PORT, HTTPS_PORT.
+MODELS_VOLUME, MINICO_GGUF, HTTP_PORT, HTTPS_PORT.
 EOF
 }
 
@@ -62,8 +65,9 @@ while [[ $# -gt 0 ]]; do
     --domain) DOMAIN="$2"; shift 2 ;;
     --ip) IPS+=("$2"); shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
-    --model) if [[ ${#MODELS[@]} -eq 3 && "${MODELS[0]}" == "gemma4:e4b-it-qat" && "${MODELS[1]}" == "gemma4:e2b-it-qat" && "${MODELS[2]}" == "gemma4:12b-it-qat" ]]; then MODELS=(); fi; MODELS+=("$2"); shift 2 ;;
+    --model) if [[ "${MODELS[*]}" == "${DEFAULT_MODELS[*]}" ]]; then MODELS=(); fi; MODELS+=("$2"); shift 2 ;;
     --models-volume) MODELS_VOLUME="$2"; shift 2 ;;
+    --minico-gguf) MINICO_GGUF="$2"; shift 2 ;;
     --keep-models) KEEP_MODELS=1; shift ;;
     --http-port) HTTP_PORT="$2"; shift 2 ;;
     --https-port) HTTPS_PORT="$2"; shift 2 ;;
@@ -99,6 +103,27 @@ command -v node >/dev/null || die "se necesita Node.js 24 (para la copia consist
 node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 24 ? 0 : 1)' \
   || die "se necesita Node.js 24 o superior"
 
+# Minico M2 se importa desde GGUF (no está en el catálogo de Ollama). Si no se
+# indica ruta, se busca junto al repositorio.
+if [[ -z "$MINICO_GGUF" ]]; then
+  for candidate in "$ROOT/../Minico-M2-1.7B-Q8_0.gguf" "$ROOT/Minico-M2-1.7B-Q8_0.gguf"; do
+    if [[ -f "$candidate" ]]; then
+      MINICO_GGUF="$candidate"
+      break
+    fi
+  done
+fi
+
+uses_minico=0
+for model in "${MODELS[@]}"; do
+  [[ "$model" == "minico-m2:1.7b-q8_0" ]] && uses_minico=1
+done
+if [[ "$uses_minico" -eq 1 && "$KEEP_MODELS" -ne 1 && -z "$MODELS_VOLUME" ]]; then
+  if [[ -z "$MINICO_GGUF" || ! -f "$MINICO_GGUF" ]]; then
+    die "minico-m2:1.7b-q8_0 no está en el catálogo de Ollama. Usa --models-volume rag_ollama_data, --keep-models o --minico-gguf /ruta/Minico-M2-1.7B-Q8_0.gguf"
+  fi
+fi
+
 if [[ -d "$OUT" ]] && [[ -n "$(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]] && [[ "$FORCE" -ne 1 ]]; then
   die "$OUT ya existe y no está vacío. Usa --force para sobrescribirlo."
 fi
@@ -107,14 +132,14 @@ mkdir -p "$OUT/nginx" "$OUT/scripts" "$OUT/certs" "$OUT/native"
 chmod 700 "$OUT/certs"
 
 # Sin reutilizar modelos hay que tener a la vez el volumen temporal de Ollama
-# (~17,5 GB) y el tar final (~17,5 GB), más imágenes y build. Con
+# (~19,3 GB) y el tar final (~19,3 GB), más imágenes y build. Con
 # --keep-models solo se reescriben imágenes, datos y configuración.
-NEED_GB=40
+NEED_GB=45
 [[ "$KEEP_MODELS" -eq 1 ]] && NEED_GB=5
 AVAIL_KB=$(df -Pk "$OUT" | awk 'NR==2 {print $4}')
 if [[ -n "$AVAIL_KB" && "$AVAIL_KB" -lt $((NEED_GB * 1024 * 1024)) ]]; then
   echo "Aviso: quedan $((AVAIL_KB / 1024 / 1024)) GB libres en $OUT;"
-  echo "        se recomiendan unos $NEED_GB GB (paquete final ~18,6 GB)."
+  echo "        se recomiendan unos $NEED_GB GB (paquete final ~20,5 GB)."
 fi
 
 echo
@@ -125,15 +150,28 @@ echo
 echo "==> 2/7 Descargando imágenes auxiliares"
 # En una máquina que ya usa la app (o con un mirror caído) las imágenes pueden
 # estar locales: se evita una descarga innecesaria y un fallo del registry.
-pull_if_missing() {
-  if docker image inspect "$1" >/dev/null 2>&1; then
-    echo "    $1 ya está local; no se descarga"
+# Si la referencia lleva digest (repo@sha256:...), se descarga/verifica por
+# digest y se etiqueta con repo:tag para que `docker save`/`docker load`
+# conserven un nombre utilizable sin conexión.
+ensure_image() {
+  local ref="$1" var="$2" tag
+  if [[ "$ref" == *@sha256:* ]]; then
+    tag="${ref%%@*}"
+    if docker image inspect "$ref" >/dev/null 2>&1; then
+      echo "    $ref ya está local; se etiqueta como $tag"
+    else
+      docker pull "$ref"
+    fi
+    docker tag "$ref" "$tag"
+    printf -v "$var" '%s' "$tag"
+  elif docker image inspect "$ref" >/dev/null 2>&1; then
+    echo "    $ref ya está local; no se descarga"
   else
-    docker pull "$1"
+    docker pull "$ref"
   fi
 }
-pull_if_missing "$NGINX_IMAGE"
-pull_if_missing "$OLLAMA_IMAGE"
+ensure_image "$NGINX_IMAGE" NGINX_IMAGE
+ensure_image "$OLLAMA_IMAGE" OLLAMA_IMAGE
 
 echo
 echo "==> 3/7 Exportando imágenes a $OUT"
@@ -170,8 +208,22 @@ else
     docker volume create "$EXPORT_VOLUME" >/dev/null
     CREATED_VOLUME=1
     for model in "${MODELS[@]}"; do
-      echo "    Descargando $model..."
-      docker run --rm -v "$EXPORT_VOLUME:/root/.ollama" "$OLLAMA_IMAGE" pull "$model"
+      if [[ "$model" == "minico-m2:1.7b-q8_0" ]]; then
+        echo "    Importando $model desde $MINICO_GGUF..."
+        docker run --rm -i \
+          -v "$EXPORT_VOLUME:/root/.ollama" \
+          -v "$MINICO_GGUF:/tmp/minico.gguf:ro" \
+          "$OLLAMA_IMAGE" create "$model" -f - <<'EOF'
+FROM /tmp/minico.gguf
+PARAMETER temperature 0.6
+PARAMETER top_p 0.95
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1.0
+EOF
+      else
+        echo "    Descargando $model..."
+        docker run --rm -v "$EXPORT_VOLUME:/root/.ollama" "$OLLAMA_IMAGE" pull "$model"
+      fi
     done
     SOURCE_VOLUME="$EXPORT_VOLUME"
   fi

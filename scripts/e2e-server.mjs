@@ -112,7 +112,7 @@ const child = spawn(process.execPath, ['server/index.ts'], {
     DATA_DIR: dataDir,
     WEB_DIR: join(root, 'dist'),
     OLLAMA_URL: `http://127.0.0.1:${ollamaPort}`,
-    MODEL_PATTERN: '^gemma4',
+    MODEL_PATTERN: '^(gemma4|minico-m2)',
     COOKIE_SECURE: '0',
     TRUST_PROXY: '0',
     TLS_CERT_FILE: '',

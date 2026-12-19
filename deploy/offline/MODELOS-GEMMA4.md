@@ -1,7 +1,8 @@
-# Modelos Gemma 4 para IA Local
+# Modelos Gemma 4 y Minico M2 para IA Local
 
-Este documento lista las URL oficiales de descarga de los modelos Gemma 4.
-Prioridad del proyecto: modelos `*-it-qat` (QAT, mejor calidad en 4-bit).
+Este documento lista las URL oficiales de descarga de los modelos Gemma 4 y
+cómo importar Minico M2. Prioridad del proyecto: modelos Gemma 4 `*-it-qat`
+(QAT, mejor calidad en 4-bit).
 
 ## Prioridad: modelos usados por este proyecto (`-it-qat`)
 
@@ -20,6 +21,28 @@ ollama pull gemma4:e2b-it-qat
 ollama pull gemma4:e4b-it-qat
 ollama pull gemma4:12b-it-qat
 ```
+
+### Minico M2 1.7B Q8_0
+
+`minico-m2:1.7b-q8_0` (1,85 GB) complementa a Gemma 4: es el modelo más rápido y
+ligero en CPU (unos 11 tokens/s, ~2 GB de RAM, carga en ~5 s), con razonamiento
+visible y herramientas, pero **sin visión ni audio**. No está en el catálogo
+público de Ollama; se importa desde `Minico-M2-1.7B-Q8_0.gguf`:
+
+```bash
+ollama create minico-m2:1.7b-q8_0 -f - <<'EOF'
+FROM /ruta/Minico-M2-1.7B-Q8_0.gguf
+PARAMETER temperature 0.6
+PARAMETER top_p 0.95
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1.0
+EOF
+```
+
+El paquete offline lo incluye y `MODEL_PATTERN=^(gemma4|minico-m2)` lo habilita
+junto a Gemma 4. El modelo por defecto de los usuarios comunes sigue siendo
+`gemma4:e2b-it-qat`; el administrador puede fijar otro desde **Usuarios y
+configuración** o con `DEFAULT_USER_MODEL`.
 
 ## Dónde más descargar los modelos `-it-qat`
 
@@ -133,12 +156,13 @@ Nota: Unsloth solo recomienda una cuantización QAT por modelo (`UD-Q4_K_XL`).
 
 ## Regla para el paquete de despliegue
 
-En el paquete para la PC remota solo se deben copiar modelos Gemma 4.
-El script `scripts/prepare-bundle.sh` ya exporta por defecto solo:
+En el paquete para la PC remota se copian los modelos Gemma 4 y Minico M2.
+El script `scripts/prepare-bundle.sh` ya exporta por defecto:
 
 - `gemma4:e4b-it-qat`
 - `gemma4:e2b-it-qat`
 - `gemma4:12b-it-qat`
+- `minico-m2:1.7b-q8_0`
 
 Para exportar otros modelos Gemma 4, usa `--model`:
 

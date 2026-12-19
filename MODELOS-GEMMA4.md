@@ -1,6 +1,6 @@
-# Modelos Gemma 4
+# Modelos Gemma 4 y Minico M2
 
-Enlaces de descarga y datos de cada modelo.
+Enlaces de descarga, importación y datos de cada modelo.
 
 ## Modelos instalados en este equipo
 
@@ -9,8 +9,32 @@ Enlaces de descarga y datos de cada modelo.
 | `gemma4:e2b-it-qat` | 4,3 GB | 8 GB |
 | `gemma4:e4b-it-qat` | 6,1 GB | 12 GB |
 | `gemma4:12b-it-qat` | 7,0 GB | 16 GB |
+| `minico-m2:1.7b-q8_0` | 1,85 GB | 8 GB (3 GB libres) |
 
-Los tres están en el paquete offline `/FILM/localia-offline/ollama-models.tar`.
+Los cuatro están en el paquete offline `/FILM/localia-offline/ollama-models.tar`.
+
+## Minico M2 1.7B Q8_0
+
+`minico-m2:1.7b-q8_0` es un modelo de 1,7B en Q8_0 (familia `lfm3`) con
+razonamiento (`thinking`) y herramientas (`tools`), sin visión ni audio. En CPU
+carga en unos 5 s, ocupa unos 2 GB de RAM y responde a unos 11 tokens/s. Se
+importa desde su GGUF (`Minico-M2-1.7B-Q8_0.gguf`), porque no está en el
+catálogo público de Ollama:
+
+```bash
+ollama create minico-m2:1.7b-q8_0 -f - <<'EOF'
+FROM /ruta/Minico-M2-1.7B-Q8_0.gguf
+PARAMETER temperature 0.6
+PARAMETER top_p 0.95
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1.0
+EOF
+```
+
+`MODEL_PATTERN=^(gemma4|minico-m2)` habilita Gemma 4 y Minico. El modelo por
+defecto de los usuarios comunes puede seguir siendo `gemma4:e2b-it-qat` (tiene
+visión y audio); un administrador puede cambiarlo desde **Usuarios y
+configuración** o con `DEFAULT_USER_MODEL`.
 
 ## Descargar con Ollama
 
@@ -183,7 +207,10 @@ La primera respuesta tarda más, porque carga el modelo en la RAM.
 2. Abre una conversación y pulsa el selector de modelo.
 3. El modelo nuevo debe aparecer con el nombre que pusiste.
 
-El sistema solo muestra modelos que empiezan por `gemma4` (`MODEL_PATTERN=^gemma4`). No cambies ese valor.
+El sistema muestra los modelos que empiezan por `gemma4` o `minico-m2`
+(`MODEL_PATTERN=^(gemma4|minico-m2)`). Si añades otro modelo, actualiza ese
+patrón en `.env` o `localia.env` (lo habitual es un patrón por familia, por
+ejemplo `gemma4`).
 
 ### Paso 8: si algo falla
 
@@ -192,7 +219,7 @@ El sistema solo muestra modelos que empiezan por `gemma4` (`MODEL_PATTERN=^gemma
 | `401` o `403` al descargar | Licencia sin aceptar o token inválido | Acepta la licencia y crea otro token |
 | `invalid model name` | El nombre no cumple el formato | Usa `gemma4:26b-a4b-it-qat` |
 | `no such file or directory` | Ruta equivocada en `FROM` | Usa la ruta completa del archivo |
-| `unsupported architecture` | Ollama es viejo | Actualiza Ollama a 0.30.10 o más |
+| `unsupported architecture` | Ollama es viejo | Actualiza Ollama a 0.40.24 o más |
 | Se queda sin memoria | RAM insuficiente | Usa una PC con 32 GB o baja `num_ctx` |
 
 ## Requisitos
@@ -204,4 +231,6 @@ El sistema solo muestra modelos que empiezan por `gemma4` (`MODEL_PATTERN=^gemma
 
 ## Aviso sobre el paquete offline
 
-El paquete `/FILM/localia-offline` solo incluye los modelos de 2B, 4B y 12B. Para añadir el 26B o el 31B hay que exportar los modelos de nuevo y la PC destino necesita 32 GB de RAM.
+El paquete `/FILM/localia-offline` incluye los modelos Gemma 4 de 2B, 4B y
+12B, además de Minico M2 1.7B Q8_0. Para añadir el 26B o el 31B hay que
+exportar los modelos de nuevo y la PC destino necesita 32 GB de RAM.

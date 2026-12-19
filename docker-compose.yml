@@ -14,7 +14,7 @@ services:
       DATA_DIR: /data
       # Ollama debe escuchar en 0.0.0.0 para ser accesible desde el contenedor.
       OLLAMA_URL: http://host.docker.internal:11434
-      MODEL_PATTERN: ^gemma4
+      MODEL_PATTERN: ^(gemma4|minico-m2)
       COOKIE_SECURE: '0'
       # Solo 1 si publicas la app detrás de un proxy inverso de confianza.
       # Con 1 y acceso directo, el cliente puede falsear X-Forwarded-For y

@@ -22,7 +22,7 @@ const int = (v: string | undefined, def: number, min: number, max: number): numb
 };
 
 const ollama = (process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
-const modelPattern = process.env.MODEL_PATTERN ?? '^gemma4';
+const modelPattern = process.env.MODEL_PATTERN ?? '^(gemma4|minico-m2)';
 
 // Protección de secretos: si `.env` existe, debe ser legible solo por su
 // dueño. En POSIX un grupo u otros con lectura bastaría para exponer la

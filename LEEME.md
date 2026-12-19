@@ -41,7 +41,7 @@ Si el puerto **443** de la VM ya está ocupado, prepara el paquete con
 `--https-port 8443` (y, si hace falta, `--http-port 8080`): la URL pasa a ser
 `https://ia.etecsa.cu:8443` y el instalador comprueba la salud en ese puerto.
 
-El script de preparación tarda bastante y necesita unos **15 GB libres**
+El script de preparación tarda bastante y necesita unos **45 GB libres**
 (imágenes + modelos + datos). Sustituye el dominio y la IP por los reales;
 los valores deben coincidir con el DNS/host que usarán los usuarios.
 
@@ -75,8 +75,8 @@ lo copies a equipos no confiables. La clave `ca.key` se queda en
 | --- | --- | --- |
 | Aplicación | Imagen Docker `localia:2.0.0` | ~400 MB |
 | Proxy TLS | Imagen `nginx:1.27-alpine` | ~50 MB |
-| Motor de modelos | Imagen `ollama/ollama:0.30.10` | ~1,5 GB |
-| Modelos | `gemma4:e4b-it-qat` (6,15 GB) + `gemma4:e2b-it-qat` (4,34 GB) + `gemma4:12b-it-qat` (7,0 GB) | ~17,5 GB |
+| Motor de modelos | Imagen `ollama/ollama:0.40.24` (slim CPU-only) | ~0,8 GB |
+| Modelos | `gemma4:e4b-it-qat` (6,15 GB) + `gemma4:e2b-it-qat` (4,34 GB) + `gemma4:12b-it-qat` (7,0 GB) + `minico-m2:1.7b-q8_0` (1,85 GB) | ~19,3 GB |
 | Datos | `localia.db`, `localia.db-wal`, `localia.db-shm` y `documents/` | hoy < 1 MB; crece con los documentos |
 | Configuración | `docker-compose.yml`, `.env`, `localia.env`, `nginx/localia.conf.template` | KB |
 | Certificados | CA interna + certificado del servidor | KB |
@@ -93,9 +93,16 @@ velocidad son aproximados y dependen de la CPU.
 
 | Modelo | RAM total de la PC | RAM libre al usarlo | Carga inicial | Velocidad en CPU |
 | --- | --- | --- | --- | --- |
+| `minico-m2:1.7b-q8_0` | 8 GB | 3 GB | ~5 s | muy rápida (~11 tok/s) |
 | `gemma4:e2b-it-qat` | 8 GB | 6 GB | ~1 min | rápida |
 | `gemma4:e4b-it-qat` | 12 GB | 8 GB | ~1 min | buena |
 | `gemma4:12b-it-qat` | 16 GB | 10 GB | ~2,5 min | lenta: ~3 tokens/s |
+
+Minico M2 usa 1,85 GB en disco y unos 2 GB de RAM al cargar; responde con
+razonamiento visible y soporta herramientas, pero **no tiene visión ni audio**.
+El modelo por defecto de los usuarios comunes sigue siendo
+`gemma4:e2b-it-qat`; el administrador puede cambiarlo en **Usuarios y
+configuración** o con `DEFAULT_USER_MODEL`.
 
 Recomendaciones:
 
@@ -155,16 +162,17 @@ producción. No hay que copiar `node_modules` a la VM.
 
 ```bash
 docker pull nginx:1.27-alpine
-docker pull ollama/ollama:0.30.10
+# ollama/ollama:0.40.24 es la imagen slim CPU-only local ya disponible.
+docker image inspect ollama/ollama:0.40.24
 
-docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.30.10 \
+docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.40.24 \
   | zstd -T0 -3 > localia-images-$VERSION.tar.zst
 ```
 
 Si la VM no tiene `zstd`, genera un tar normal:
 
 ```bash
-docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.30.10 \
+docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.40.24 \
   > localia-images-$VERSION.tar
 ```
 
@@ -174,39 +182,51 @@ docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.30.10 \
 
 ### 3.3 Exportar los modelos
 
-Opción limpia: descargar solo los tres modelos permitidos en un volumen temporal.
-Necesita Internet en esta máquina.
+Opción limpia: descargar los tres Gemma 4 e importar Minico M2 en un volumen
+temporal. Necesita Internet en esta máquina para Gemma y el GGUF de Minico.
 
 ```bash
 docker volume create localia-models-export
 
 docker run --rm -v localia-models-export:/root/.ollama \
-  ollama/ollama:0.30.10 pull gemma4:e4b-it-qat
+  ollama/ollama:0.40.24 pull gemma4:e4b-it-qat
 
 docker run --rm -v localia-models-export:/root/.ollama \
-  ollama/ollama:0.30.10 pull gemma4:e2b-it-qat
+  ollama/ollama:0.40.24 pull gemma4:e2b-it-qat
 
 docker run --rm -v localia-models-export:/root/.ollama \
-  ollama/ollama:0.30.10 pull gemma4:12b-it-qat
+  ollama/ollama:0.40.24 pull gemma4:12b-it-qat
+
+# Minico M2 no está en el catálogo de Ollama: se importa desde su GGUF.
+docker run --rm -i -v localia-models-export:/root/.ollama \
+  -v /ruta/Minico-M2-1.7B-Q8_0.gguf:/tmp/minico.gguf:ro \
+  ollama/ollama:0.40.24 create minico-m2:1.7b-q8_0 -f - <<'EOF'
+FROM /tmp/minico.gguf
+PARAMETER temperature 0.6
+PARAMETER top_p 0.95
+PARAMETER min_p 0.05
+PARAMETER repeat_penalty 1.0
+EOF
 
 docker run --rm -v localia-models-export:/models:ro -v "$PWD":/backup \
-  --entrypoint sh ollama/ollama:0.30.10 \
+  --entrypoint sh ollama/ollama:0.40.24 \
   -c 'tar -C /models -cf /backup/ollama-models.tar models'
 
 docker volume rm localia-models-export
 ```
 
 Opción rápida: reutilizar el volumen de Ollama que ya tienes. Incluye **todos**
-los modelos (unos 20 GB en este equipo):
+los modelos del equipo (unos 27 GB con los Qwen y LFM de pruebas):
 
 ```bash
 docker run --rm -v rag_ollama_data:/models:ro -v "$PWD":/backup \
-  --entrypoint sh ollama/ollama:0.30.10 \
+  --entrypoint sh ollama/ollama:0.40.24 \
   -c 'tar -C /models -cf /backup/ollama-models.tar models'
 ```
 
-El tar contiene `models/manifests` y `models/blobs`. En la VM se extrae en el
-volumen de Ollama; no hace falta volver a descargar nada.
+El tar contiene `models/manifests`, `models/manifests-v2` (Minico),
+`models/blobs` y `models/metadata`. En la VM se extrae en el volumen de
+Ollama; no hace falta volver a descargar nada.
 
 ### 3.4 Copiar los datos
 
@@ -433,7 +453,7 @@ docker run --rm --user root \
 docker volume create ollama-data 2>/dev/null || true
 docker run --rm \
   -v ollama-data:/data -v "$PWD":/backup \
-  --entrypoint sh ollama/ollama:0.30.10 \
+  --entrypoint sh ollama/ollama:0.40.24 \
   -c 'cd /data && tar -xf /backup/ollama-models.tar && chown -R root:root /data'
 ```
 
@@ -452,7 +472,7 @@ Prueba de salud (con `-k` porque el cliente aún no confía en la CA):
 
 ```bash
 curl -k https://ia.etecsa.cu/api/health
-# {"ok":true,"ollama":"online","version":"0.30.10"}
+# {"ok":true}
 ```
 
 Si el DNS interno todavía no resuelve desde la VM:
@@ -467,7 +487,8 @@ Comprueba que Ollama ve los modelos:
 docker compose exec ollama ollama list
 ```
 
-Deben aparecer `gemma4:e4b-it-qat`, `gemma4:e2b-it-qat` y `gemma4:12b-it-qat`.
+Deben aparecer `gemma4:e4b-it-qat`, `gemma4:e2b-it-qat`,
+`gemma4:12b-it-qat` y `minico-m2:1.7b-q8_0`.
 
 ---
 
@@ -545,6 +566,8 @@ Nginx de la VM.
 - [ ] Botón de detener y regenerar.
 - [ ] Cambiar de `gemma4:e4b-it-qat` a `gemma4:e2b-it-qat`; `ollama ps` muestra
       solo el modelo nuevo después del cambio.
+- [ ] Elegir `minico-m2:1.7b-q8_0` y comprobar que responde con razonamiento
+      visible; con una imagen adjunta debe avisar de que no tiene visión.
 - [ ] Generar un Word y un PowerPoint; descargarlos y abrirlos.
 - [ ] Historial: renombrar, fijar, buscar y borrar una conversación.
 - [ ] Compartir: abrir el enlace público en una ventana privada, sin sesión.
@@ -595,7 +618,7 @@ PORT=3000
 DATA_DIR=/var/lib/localia
 WEB_DIR=/opt/localia/dist
 OLLAMA_URL=http://127.0.0.1:11434
-MODEL_PATTERN=^gemma4
+MODEL_PATTERN=^(gemma4|minico-m2)
 UNLOAD_ON_MODEL_SWITCH=1
 COOKIE_SECURE=1
 TRUST_PROXY=1
