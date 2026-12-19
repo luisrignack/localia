@@ -116,6 +116,11 @@ El modelo por defecto de los usuarios comunes sigue siendo
 `gemma4:e2b-it-qat`; el administrador puede cambiarlo en **Usuarios y
 configuración** o con `DEFAULT_USER_MODEL`.
 
+Con `REASONING_EFFORT=auto` (por defecto), Localia envía `think: low` a Minico
+M2 (familia `lfm3`) para que no se quede minutos razonando con el nivel `high`
+de su plantilla antes de responder. Puedes ajustarlo a `off`, `low`, `medium`,
+`high` o `max` en `localia.env`.
+
 Recomendaciones:
 
 - Deja libre la RAM que indica la tabla. Si otra aplicación la ocupa, el modelo

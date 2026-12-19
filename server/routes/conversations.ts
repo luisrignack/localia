@@ -4,7 +4,7 @@ import { config } from '../config.ts';
 import { authenticate } from '../security.ts';
 import * as store from '../store.ts';
 import { badRequest, notFound, HttpError } from '../errors.ts';
-import { chatStream, isAllowedModel, listModels, unloadModel } from '../ollama.ts';
+import { chatStream, isAllowedModel, listModels, thinkingOption, unloadModel } from '../ollama.ts';
 import { detectDocumentKind, documentInstruction, type DocumentKind } from '../documents/kind.ts';
 import { buildDocx, docxTitle } from '../documents/docx.ts';
 import { buildPptx, pptxTitle } from '../documents/pptx.ts';
@@ -519,12 +519,13 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
         modelStarted(activeModel);
 
         try {
+          const think = thinkingOption(modelInfo);
           const stream = chatStream(
             {
               model: activeModel,
               messages: context,
               stream: true,
-              ...(modelInfo.capabilities.includes('thinking') ? { think: true } : {}),
+              ...(think !== undefined ? { think } : {}),
               options: { temperature: conversation.temperature, num_ctx: numCtx },
             },
             controller.signal,

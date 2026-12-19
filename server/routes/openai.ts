@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { tokenHash } from '../auth.ts';
 import * as store from '../store.ts';
-import { isAllowedModel, listModels, chatStream } from '../ollama.ts';
+import { chatStream, isAllowedModel, listModels, thinkingOption } from '../ollama.ts';
 import { checkUserRateLimit } from '../limits.ts';
 import {
   deriveTitle,
@@ -198,6 +198,11 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
     const timeout = setTimeout(() => controller.abort(), config.streamTimeoutMs);
     const onClose = () => controller.abort();
 
+    // Los modelos de razonamiento (p. ej. Minico M2) necesitan el mismo
+    // control de esfuerzo que en el chat web para no quedarse pensando.
+    const modelInfo = (await listModels().catch(() => [])).find((m) => m.name === body.model);
+    const think = modelInfo ? thinkingOption(modelInfo) : undefined;
+
     modelStarted(body.model);
     let finished = false;
     let content = '';
@@ -208,6 +213,7 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
         model: body.model,
         messages: context,
         stream: true,
+        ...(think !== undefined ? { think } : {}),
         options: {
           temperature: body.temperature ?? 0.8,
           ...(body.top_p !== undefined ? { top_p: body.top_p } : {}),

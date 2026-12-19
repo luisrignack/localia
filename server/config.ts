@@ -60,6 +60,14 @@ const ldapSearchScope = ['sub', 'subtree'].includes(
   ? 'sub'
   : 'one';
 const ldapCaFile = process.env.LDAP_TLS_CA_FILE ? resolve(process.env.LDAP_TLS_CA_FILE) : '';
+const reasoningEffortValues = ['auto', 'off', 'low', 'medium', 'high', 'max'] as const;
+type ReasoningEffort = (typeof reasoningEffortValues)[number];
+const reasoningEffortRaw = (process.env.REASONING_EFFORT ?? 'auto').trim().toLowerCase();
+const reasoningEffort: ReasoningEffort = (reasoningEffortValues as readonly string[]).includes(
+  reasoningEffortRaw,
+)
+  ? (reasoningEffortRaw as ReasoningEffort)
+  : 'auto';
 
 export const config = {
   host: process.env.HOST ?? '127.0.0.1',
@@ -79,6 +87,12 @@ export const config = {
   defaultUserModel:
     (process.env.DEFAULT_USER_MODEL ?? 'gemma4:e2b-it-qat').trim() || 'gemma4:e2b-it-qat',
   unloadOnSwitch: bool(process.env.UNLOAD_ON_MODEL_SWITCH, true),
+  // Esfuerzo de razonamiento para modelos con «thinking». En `auto`, Minico
+  // M2 (familia lfm3) usa `low` para responder en vez de gastar minutos
+  // razonando con el nivel `high` de su plantilla; el resto mantiene su
+  // valor por defecto. `off` desactiva el razonamiento cuando el modelo lo
+  // permite (Minico siempre abre el bloque y lo reduce a `low`).
+  reasoningEffort: reasoningEffort as 'auto' | 'off' | 'low' | 'medium' | 'high' | 'max',
 
   https: Boolean(tlsCertFile && tlsKeyFile),
   tlsCertFile,

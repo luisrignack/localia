@@ -102,6 +102,20 @@ export function isAllowedModel(name: string): boolean {
 }
 
 /**
+ * Valor para el campo `think` de /api/chat según el modelo y REASONING_EFFORT.
+ * Devuelve `undefined` si el modelo no admite razonamiento.
+ */
+export function thinkingOption(
+  model: Pick<OllamaModel, 'family' | 'capabilities'>,
+  effort: string = config.reasoningEffort,
+): boolean | string | undefined {
+  if (!(model.capabilities ?? []).includes('thinking')) return undefined;
+  if (effort === 'auto') return model.family === 'lfm3' ? 'low' : true;
+  if (effort === 'off') return false;
+  return effort;
+}
+
+/**
  * Pide a Ollama que descargue un modelo de memoria (keep_alive=0).
  * No lanza si Ollama no está disponible: es una optimización, no un requisito.
  */

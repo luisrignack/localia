@@ -36,6 +36,12 @@ defecto de los usuarios comunes puede seguir siendo `gemma4:e2b-it-qat` (tiene
 visión y audio); un administrador puede cambiarlo desde **Usuarios y
 configuración** o con `DEFAULT_USER_MODEL`.
 
+La plantilla de Minico usa razonamiento `high` por defecto; en CPU eso puede
+llevar a varios minutos de *thinking* antes de escribir la respuesta. Localia
+envía `think: low` para la familia `lfm3` con `REASONING_EFFORT=auto` (valor por
+defecto), de modo que empieza a responder antes y no agota `STREAM_TIMEOUT_MS`.
+Puedes forzar `low`, `medium`, `high`, `max` u `off` con `REASONING_EFFORT`.
+
 ## Descargar con Ollama
 
 Comandos:

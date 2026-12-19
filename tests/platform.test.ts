@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 
+const chatPayloads: any[] = [];
 const ollama = createServer((req, res) => {
   if (req.url === '/api/version') {
     res.setHeader('content-type', 'application/json');
@@ -24,6 +25,13 @@ const ollama = createServer((req, res) => {
             details: { parameter_size: '2B', quantization_level: 'Q4' },
             capabilities: ['completion'],
           },
+          {
+            name: 'minico-m2:1.7b-q8_0',
+            modified_at: '2026-01-01T00:00:00Z',
+            size: 1024,
+            details: { parameter_size: '1.7B', quantization_level: 'Q8_0', family: 'lfm3' },
+            capabilities: ['completion', 'thinking', 'tools'],
+          },
         ],
       }),
     );
@@ -35,8 +43,17 @@ const ollama = createServer((req, res) => {
     return;
   }
   if (req.url === '/api/chat') {
-    req.resume();
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
     req.on('end', () => {
+      try {
+        chatPayloads.push(JSON.parse(body));
+      } catch {
+        chatPayloads.push(null);
+      }
       res.writeHead(200, { 'content-type': 'application/x-ndjson' });
       res.write(
         JSON.stringify({
@@ -217,6 +234,18 @@ test('API compatible con OpenAI: chat no streaming, streaming, consumo y edició
   assert.equal(summary.totals.completionTokens, 14);
   assert.equal(summary.byUser[0].username, 'admin.api');
   assert.equal(summary.byModel[0].model, 'gemma4:e2b-it-qat');
+
+  const minico = await app.inject({
+    method: 'POST',
+    url: '/v1/chat/completions',
+    headers: auth,
+    payload: {
+      model: 'minico-m2:1.7b-q8_0',
+      messages: [{ role: 'user', content: 'Hola Minico' }],
+    },
+  });
+  assert.equal(minico.statusCode, 200, minico.body);
+  assert.equal(chatPayloads.at(-1)?.think, 'low');
 
   // Editar un mensaje del usuario descarta los turnos posteriores.
   const userId = store.listUsers().find((user) => user.username === 'admin.api')!.id;

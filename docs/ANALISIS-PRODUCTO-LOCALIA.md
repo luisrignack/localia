@@ -42,7 +42,7 @@ Los tres han convergido en varias capacidades, aunque con nombres y alcances dis
 | **Artefactos o lienzo editable** | Artifacts | Canvas | No destacado | Parcial: `.docx`/`.pptx` de una sola pasada |
 | **Memoria e instrucciones personalizadas** | Memoria/instrucciones | Memoria/instrucciones | Limitado | Parcial: solo prompt de sistema por conversación |
 | **RAG, búsqueda de archivos y citas** | Archivos de proyecto y citas | Búsqueda de archivos y citas | Carga de archivos | Parcial: adjuntos sin citas ni índice persistente |
-| **Razonamiento configurable** | Extended thinking | Modelos de razonamiento | DeepThink | Parcial: muestra el *thinking*, pero no se controla |
+| **Razonamiento configurable** | Extended thinking | Modelos de razonamiento | DeepThink | Parcial: muestra el *thinking* y `REASONING_EFFORT` controla el nivel; falta selector por conversación |
 | **Herramientas, conectores y agentes** | MCP y conectores | Apps, conectores y modo agente | Búsqueda y herramientas | No en la web; solo CLI aparte |
 | **Voz e imagen** | Voz limitada | Voz e imagen | No es su foco | Solo visión en modelos compatibles |
 | **Colaboración y equipos** | Teams | Workspaces | Limitado | Solo enlaces públicos |

@@ -39,6 +39,13 @@ const ollama = createServer((req, res) => {
             details: { parameter_size: '2B', quantization_level: 'Q4' },
             capabilities: ['completion'],
           },
+          {
+            name: 'minico-m2:1.7b-q8_0',
+            modified_at: '2026-01-01T00:00:00Z',
+            size: 1024,
+            details: { parameter_size: '1.7B', quantization_level: 'Q8_0', family: 'lfm3' },
+            capabilities: ['completion', 'thinking', 'tools'],
+          },
         ],
       }),
     );
@@ -169,6 +176,28 @@ test('envía el razonamiento y el texto como eventos SSE y guarda la respuesta',
   assert.equal(saved.length, 2, 'se guardan la pregunta y la respuesta');
   assert.equal(saved[1].role, 'assistant');
   assert.equal(saved[1].model, 'gemma4:e2b-it-qat');
+  assert.equal(chatPayloads.at(-1)?.think, true, 'Gemma 4 mantiene su nivel por defecto');
+});
+
+test('Minico M2 usa esfuerzo de razonamiento bajo para no quedarse pensando', async () => {
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers,
+    payload: { model: 'minico-m2:1.7b-q8_0' },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const id = json(created).conversation.id as string;
+
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${id}/messages`,
+    headers,
+    payload: { content: 'Escribe un playbook de Ansible' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.match(res.body, /^event: done$/m);
+  assert.equal(chatPayloads.at(-1)?.think, 'low');
 });
 
 test('regenerar sin mensajes del usuario no borra el historial', async () => {

@@ -6,7 +6,7 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 
 - **Identidad ETECSA** en el acceso, la cabecera, las tarjetas de inicio, los mensajes del asistente, los enlaces compartidos y los documentos generados. Incluye logotipo y favicon en `public/brand/`, con variantes para tema claro y oscuro.
 - **Streaming real** desde Ollama (NDJSON → SSE), con botón de detener y regenerar.
-- **Razonamiento visible**: los modelos con *thinking* muestran su proceso en un bloque plegable.
+- **Razonamiento visible**: los modelos con *thinking* muestran su proceso en un bloque plegable. En `auto` (por defecto), Minico M2 usa esfuerzo `low` para responder en lugar de quedarse razonando; `REASONING_EFFORT` permite ajustarlo.
 - **Historial por usuario** en SQLite: búsqueda, fijado, renombrado, borrado y agrupación por fechas. Al cerrar sesión y volver a entrar se aterriza siempre en una conversación nueva; las anteriores siguen disponibles desde el historial.
 - **Asistentes reutilizables**: configuraciones de conversación guardadas (prompt, modelo, temperatura y contexto). Incluye los asistentes globales **Experto en Kubernetes**, **Docker**, **Linux**, **Python**, **Ansible**, **PHP** y **PostgreSQL**, cada uno con su icono y color inspirado en la tecnología; los administradores pueden publicar más asistentes globales. En las cuentas comunes los asistentes están **desactivados por defecto**: un administrador debe activarlos o desactivarlos por usuario desde **Usuarios y configuración**; mientras estén desactivados no se muestran ni se pueden usar por API. Los administradores siempre los tienen disponibles. Los asistentes nunca comparten conversaciones ni archivos, y respetan el modelo y el contexto máximos del rol. El administrador elige el estilo global de presentación (bandeja lateral, riel de iconos, bienvenida con tarjetas, dock, paleta con `Ctrl/⌘+K`, panel derecho o cinta sobre el compositor) desde **Usuarios y configuración**.
 - **Código resaltado** con Shiki (temas claro/oscuro), copia al portapapeles y lenguajes detectados automáticamente.
@@ -99,6 +99,7 @@ En resumen: se construyen las imágenes y se descargan los modelos en una máqui
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | URL de Ollama. |
 | `OLLAMA_TIMEOUT_MS` | `10000` | Timeout de las consultas de modelos/versión. |
 | `MODEL_PATTERN` | `^(gemma4\|minico-m2)` | Regex de los modelos visibles y aceptados. |
+| `REASONING_EFFORT` | `auto` | Nivel de razonamiento (`auto`, `off`, `low`, `medium`, `high`, `max`). En `auto`, Minico M2 usa `low` y el resto su valor por defecto. |
 | `UNLOAD_ON_MODEL_SWITCH` | `1` | Descarga el modelo anterior al cambiarlo en una conversación. |
 | `DEFAULT_USER_MODEL` | `gemma4:e2b-it-qat` | Modelo de los usuarios comunes si no hay otro guardado en la base. |
 | `DEFAULT_MODEL` | vacío | Fija el modelo de los usuarios comunes por entorno (tiene menos prioridad que la base). |

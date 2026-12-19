@@ -16,7 +16,7 @@ const { hashPassword, hashPasswordAsync, verifyPassword, verifyPasswordAsync } =
 const { ldapUserFilter } = await import('../server/ldap.ts');
 const { redactUrl, requestSerializer } = await import('../server/logging.ts');
 const { fitToContext } = await import('../server/routes/conversations.ts');
-const { isAllowedModel } = await import('../server/ollama.ts');
+const { isAllowedModel, thinkingOption } = await import('../server/ollama.ts');
 const { db } = await import('../server/db.ts');
 const store = await import('../server/store.ts');
 const { detectDocumentKind, safeFilename } = await import('../server/documents/kind.ts');
@@ -38,6 +38,18 @@ test('MODEL_PATTERN por defecto permite Gemma 4 y Minico M2', () => {
   assert.equal(isAllowedModel('gemma4:e2b-it-qat'), true);
   assert.equal(isAllowedModel('minico-m2:1.7b-q8_0'), true);
   assert.equal(isAllowedModel('otro-modelo:latest'), false);
+});
+
+test('el esfuerzo de razonamiento es bajo para Minico M2 y configurable', () => {
+  const minico = { family: 'lfm3', capabilities: ['thinking', 'completion'] };
+  const gemma = { family: 'gemma4', capabilities: ['thinking', 'completion'] };
+  const plain = { family: 'gemma4', capabilities: ['completion'] };
+
+  assert.equal(thinkingOption(minico, 'auto'), 'low');
+  assert.equal(thinkingOption(gemma, 'auto'), true);
+  assert.equal(thinkingOption(plain, 'auto'), undefined);
+  assert.equal(thinkingOption(minico, 'high'), 'high');
+  assert.equal(thinkingOption(minico, 'off'), false);
 });
 
 test('las contraseñas se guardan con scrypt y se verifican', () => {
