@@ -69,7 +69,9 @@
     "vite": "^6.0.0"
   },
   "overrides": {
-    "image-size": "^2.4.0"
+    "image-size": "^2.4.0",
+    "unzipper": "^0.12.5",
+    "uuid": "^11.1.1"
   },
   "license": "MIT"
 }

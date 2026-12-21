@@ -2,6 +2,7 @@ import { extname } from 'node:path';
 import mammoth from 'mammoth';
 import { PDFParse } from 'pdf-parse';
 import ExcelJS from 'exceljs';
+import { isValidOoxmlZip } from './ooxml.ts';
 
 /** Tamaño máximo de un archivo subido por el usuario. */
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
@@ -107,8 +108,10 @@ function sniffImageKind(buffer: Buffer): 'png' | 'jpg' | 'webp' | 'gif' | null {
  * pone el usuario y puede mentir (por ejemplo, `foto.pdf` con bytes de un
  * ejecutable). Se acepta solo si la firma coincide con la extensión.
  * - PDF: empieza por `%PDF-`
- * - DOCX/XLSX: son paquetes ZIP (`PK\x03\x04`); se distingue por la entrada
- *   `[Content_Types].xml` que todo paquete Open XML trae.
+ * - DOCX/XLSX: son paquetes ZIP (`PK\x03\x04`); se valida el directorio
+ *   central (entradas, rutas sin traversal, tamaños declarados) y que existan
+ *   `[Content_Types].xml` y la parte principal (`word/document.xml` o
+ *   `xl/workbook.xml`).
  * - Texto: sin bytes de control raros y decodificable como texto.
  */
 export function sniffAttachmentKind(filename: string, buffer: Buffer): AttachmentKind | null {
@@ -131,10 +134,7 @@ export function sniffAttachmentKind(filename: string, buffer: Buffer): Attachmen
     buffer[2] === 0x03 &&
     buffer[3] === 0x04;
   if (expected === 'docx' || expected === 'xlsx') {
-    if (!isZip) return null;
-    // El paquete debe contener [Content_Types].xml; si no, no es OOXML.
-    const head = buffer.subarray(0, Math.min(buffer.length, 124 * 1024)).toString('latin1');
-    if (!head.includes('[Content_Types].xml')) return null;
+    if (!isZip || !isValidOoxmlZip(buffer, expected)) return null;
     return expected;
   }
 

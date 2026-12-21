@@ -247,6 +247,24 @@ test('API compatible con OpenAI: chat no streaming, streaming, consumo y edició
   assert.equal(minico.statusCode, 200, minico.body);
   assert.equal(chatPayloads.at(-1)?.think, 'low');
 
+  // Un modelo permitido por patrón pero no instalado responde 400 antes de
+  // abrir SSE o crear una conversación.
+  const apiUserId = store.listUsers().find((user) => user.username === 'admin.api')!.id;
+  const conversationsBefore = store.listConversations(apiUserId).length;
+  const missing = await app.inject({
+    method: 'POST',
+    url: '/v1/chat/completions',
+    headers: auth,
+    payload: {
+      model: 'gemma4:no-instalado',
+      stream: true,
+      messages: [{ role: 'user', content: 'Hola' }],
+    },
+  });
+  assert.equal(missing.statusCode, 400, missing.body);
+  assert.match(json(missing).error.message, /no está instalado/);
+  assert.equal(store.listConversations(apiUserId).length, conversationsBefore);
+
   // Editar un mensaje del usuario descarta los turnos posteriores.
   const userId = store.listUsers().find((user) => user.username === 'admin.api')!.id;
   const conversation = store.createConversation({

@@ -646,6 +646,10 @@ Nginx de la VM.
 - [ ] Elegir `minico-m2:1.7b-q8_0` y comprobar que responde con razonamiento
       visible; con una imagen adjunta debe avisar de que no tiene visión.
 - [ ] Generar un Word y un PowerPoint; descargarlos y abrirlos.
+- [ ] Subir un .docx o .xlsx válido y comprobar que se extrae su texto; subir
+      un archivo renombrado o manipulado y comprobar que se rechaza.
+- [ ] Comprobar que un usuario común no puede superar su cuota de adjuntos
+      (`MAX_USER_STORAGE_MB`) ni el límite de subidas por minuto.
 - [ ] Historial: renombrar, fijar, buscar y borrar una conversación.
 - [ ] Compartir: abrir el enlace público en una ventana privada, sin sesión.
 - [ ] Revocar el enlace y comprobar que deja de funcionar.
@@ -753,8 +757,13 @@ Ajusta 80/443 a los puertos elegidos si usaste `--http-port`/`--https-port`.
 - Protege `localia.env` y `certs/tls.key` con permisos `600`.
 - Guarda `ca.key` fuera de la VM.
 - Si activas HSTS, hazlo solo cuando el certificado y la CA sean estables.
-- No ejecutes varias réplicas de la app: SQLite es un único escritor.
+- No ejecutes varias réplicas de la app: SQLite es un único escritor y los
+  límites de concurrencia/streaming son por proceso.
 - Revisa el reloj: `timedatectl` y sincronización NTP interna.
+- Limita el acceso a Nginx si solo lo usan clientes concretos y mantén
+  `COOKIE_SECURE=1`, `TRUST_PROXY=1` y `ENCRYPTED_VOLUME=1` tras cifrar `/data`.
+- Define `SETUP_TOKEN` solo el tiempo necesario para crear el primer
+  administrador a través de Nginx y bórralo después.
 
 ---
 

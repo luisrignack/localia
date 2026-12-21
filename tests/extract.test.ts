@@ -105,3 +105,24 @@ test('un DOCX corrupto se rechaza con un mensaje legible', async () => {
     /no coincide|no se pudo leer/i,
   );
 });
+
+test('un DOCX sin la parte principal o con rutas traversal se rechaza', async () => {
+  const missingMain = new JSZip();
+  missingMain.file('[Content_Types].xml', '<Types/>');
+  missingMain.file('word/styles.xml', '<styles/>');
+  const bufferWithoutMain = await missingMain.generateAsync({ type: 'nodebuffer' });
+  await assert.rejects(
+    () => extractAttachmentText('falso.docx', bufferWithoutMain),
+    /no coincide/i,
+  );
+
+  const withTraversal = new JSZip();
+  withTraversal.file('[Content_Types].xml', '<Types/>');
+  withTraversal.file('word/document.xml', '<document/>');
+  withTraversal.file('../evil.txt', 'fuera');
+  const bufferTraversal = await withTraversal.generateAsync({ type: 'nodebuffer' });
+  await assert.rejects(
+    () => extractAttachmentText('traversal.docx', bufferTraversal),
+    /no coincide/i,
+  );
+});

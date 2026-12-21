@@ -149,6 +149,18 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
       }
     }
 
+    // Comprueba que Ollama responde y que el modelo está instalado antes de
+    // crear la conversación o abrir el stream SSE (un 400/503 claro en vez de
+    // un 200 con un evento de error).
+    const models = await listModels().catch(() => null);
+    if (!models) {
+      return openaiError(reply, 503, 'Ollama no está disponible', 'ollama_unavailable');
+    }
+    const modelInfo = models.find((model) => model.name === body.model);
+    if (!modelInfo) {
+      return openaiError(reply, 400, `El modelo ${body.model} no está instalado`);
+    }
+
     // Los mensajes de sistema se separan como prompt de sistema de la conversación.
     const systemPrompt = body.messages
       .filter((message) => message.role === 'system' || message.role === 'developer')
@@ -200,8 +212,7 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
 
     // Los modelos de razonamiento (p. ej. Minico M2) necesitan el mismo
     // control de esfuerzo que en el chat web para no quedarse pensando.
-    const modelInfo = (await listModels().catch(() => [])).find((m) => m.name === body.model);
-    const think = modelInfo ? thinkingOption(modelInfo) : undefined;
+    const think = thinkingOption(modelInfo);
 
     modelStarted(body.model);
     let finished = false;
