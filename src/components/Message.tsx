@@ -12,7 +12,7 @@ import {
   RotateCcw,
   Square,
 } from 'lucide-react';
-import type { DocumentMeta, Message } from '../lib/types.ts';
+import type { DocumentMeta, Message, ModelStatus } from '../lib/types.ts';
 import { copyText } from '../lib/utils.ts';
 import { formatBytes, formatClock, tokensPerSecond } from '../lib/format.ts';
 import { useToast } from '../lib/toast.tsx';
@@ -380,56 +380,125 @@ export function AssistantMessageItem({
   );
 }
 
+function modelPhase(status: ModelStatus | null, slow: boolean, model: string) {
+  if (status) {
+    if (status.phase === 'waiting') {
+      return {
+        title: 'Liberando',
+        detail: status.blocking
+          ? `Esperando a que termine ${status.blocking}…`
+          : 'Esperando a que termine la generación en curso…',
+        busy: true,
+      };
+    }
+    if (status.phase === 'unloading') {
+      return {
+        title: 'Liberando',
+        detail: status.releasing
+          ? `Liberando ${status.releasing} de la memoria…`
+          : 'Liberando el modelo anterior de la memoria…',
+        busy: true,
+      };
+    }
+    if (status.phase === 'loading') {
+      return {
+        title: 'Cargando',
+        detail: `Cargando ${status.model || model} en memoria…`,
+        busy: true,
+      };
+    }
+    return {
+      title: 'Generando',
+      detail: `Generando respuesta con ${status.model || model}…`,
+      busy: false,
+    };
+  }
+
+  if (slow) {
+    return {
+      title: 'Cargando',
+      detail: 'El modelo se está cargando; puede tardar un minuto…',
+      busy: true,
+    };
+  }
+
+  return { title: 'Pensando', detail: 'Preparando la respuesta…', busy: false };
+}
+
 export function LiveAssistantMessage({
   content,
   thinking,
   model,
   streaming,
+  status = null,
 }: {
   content: string;
   thinking: string;
   model: string;
   streaming: boolean;
+  status?: ModelStatus | null;
 }) {
   // El primer token puede tardar si el modelo aún se está cargando en memoria.
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (!streaming || content || thinking) {
+    if (!streaming || content || thinking || status) {
       setSlow(false);
       return;
     }
     const timer = window.setTimeout(() => setSlow(true), 45_000);
     return () => window.clearTimeout(timer);
-  }, [streaming, content, thinking]);
+  }, [streaming, content, thinking, status]);
+
+  const phase = modelPhase(status, slow, model);
 
   return (
     <div className="anim-in py-3">
       <div className="mb-1.5 flex items-center gap-2">
         <Avatar />
         <span className="text-[12.5px] font-medium text-ink-soft">{model}</span>
+        {streaming && (
+          <span
+            className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[10.5px] uppercase tracking-wide text-muted"
+            aria-live="polite"
+          >
+            {phase.busy && <Loader2 size={10} className="animate-spin" />}
+            {phase.title}
+          </span>
+        )}
       </div>
 
       <div className="pl-[34px]">
+        {!content && streaming && (
+          <div className="mb-2 space-y-1.5 text-[13px] text-muted">
+            <div className="flex min-h-6 items-center gap-1.5">
+              {phase.busy ? (
+                <Loader2 size={13} className="shrink-0 animate-spin" aria-hidden="true" />
+              ) : (
+                <span className="thinking-dots inline-flex gap-0.5">
+                  <span>·</span>
+                  <span>·</span>
+                  <span>·</span>
+                </span>
+              )}
+              <span>{phase.detail}</span>
+            </div>
+            {phase.busy && (
+              <span
+                className="indeterminate-bar relative block h-1 w-full max-w-[280px] rounded-full"
+                role="progressbar"
+                aria-label={phase.title}
+              />
+            )}
+          </div>
+        )}
+
         <Thinking text={thinking} streaming={streaming && !content} />
 
-        {content ? (
+        {content && (
           <div className="relative">
             <Markdown content={content} />
             {streaming && <span className="cursor-blink" aria-hidden="true" />}
           </div>
-        ) : (
-          streaming && (
-            <div className="flex h-6 items-center gap-1.5 text-[13px] text-muted">
-              <span className="thinking-dots inline-flex gap-0.5">
-                <span>·</span>
-                <span>·</span>
-                <span>·</span>
-              </span>
-              <span>
-                {slow ? 'el modelo se está cargando, puede tardar un minuto' : 'pensando'}
-              </span>
-            </div>
-          )
         )}
       </div>
     </div>

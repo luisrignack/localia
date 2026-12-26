@@ -13,6 +13,7 @@ interface Props {
   defaultModel?: string;
   online: boolean;
   streaming: boolean;
+  switchingModel?: boolean;
   sidebarCollapsed: boolean;
   onOpenSidebar: () => void;
   onModelChange: (model: string) => void;
@@ -33,6 +34,7 @@ export default function TopBar({
   defaultModel,
   online,
   streaming,
+  switchingModel = false,
   sidebarCollapsed,
   onOpenSidebar,
   onModelChange,
@@ -168,7 +170,7 @@ export default function TopBar({
         <Select
           value={models.some((item) => item.name === model) ? model : (models[0]?.name ?? '')}
           onChange={(event) => onModelChange(event.target.value)}
-          disabled={streaming || models.length === 0}
+          disabled={streaming || switchingModel || models.length === 0}
           className="h-8 w-[120px] shrink-0 text-[12.5px] min-[420px]:w-[170px] sm:w-[230px]"
           aria-label="Modelo"
           title="Modelo"
@@ -230,6 +232,14 @@ export default function TopBar({
           </div>
         )}
       </div>
+
+      {switchingModel && (
+        <span
+          className="indeterminate-bar absolute inset-x-0 bottom-0 h-[2px]"
+          role="progressbar"
+          aria-label="Liberando el modelo anterior"
+        />
+      )}
     </header>
   );
 }

@@ -118,8 +118,10 @@ Recomendaciones:
   consume más RAM.
 - Deja libre el disco indicado. El sistema necesita espacio temporal al cargar
   un modelo.
-- No uses dos modelos grandes al mismo tiempo. La configuración ya descarga el
-  modelo anterior al cambiar.
+- No uses dos modelos grandes al mismo tiempo. La configuración espera a que
+  terminen las generaciones en curso, libera el modelo anterior de memoria y
+  verifica su descarga antes de cargar el nuevo; la interfaz muestra las fases
+  **Liberando → Cargando → Generando**.
 
 En esta PC de prueba (14 GB de RAM, sin GPU), el modelo de 12B respondió a unos
 3 tokens por segundo y tardó unos 2,5 minutos en cargar. Los modelos de 2B y 4B

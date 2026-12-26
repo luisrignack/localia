@@ -10,8 +10,8 @@ import {
   deriveTitle,
   isAdminReq,
   modelFinished,
-  modelStarted,
   pickStats,
+  prepareModelForChat,
   promptBudget,
   ATTACHMENT_MARK,
   ATTACHMENT_INSTRUCTION,
@@ -214,52 +214,66 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
     // control de esfuerzo que en el chat web para no quedarse pensando.
     const think = thinkingOption(modelInfo);
 
-    modelStarted(body.model);
+    let modelActive = false;
     let finished = false;
     let content = '';
     let stats: Record<string, unknown> | null = null;
 
-    const stream = chatStream(
-      {
-        model: body.model,
-        messages: context,
-        stream: true,
-        ...(think !== undefined ? { think } : {}),
-        options: {
-          temperature: body.temperature ?? 0.8,
-          ...(body.top_p !== undefined ? { top_p: body.top_p } : {}),
-          ...(body.max_tokens !== undefined ? { num_predict: body.max_tokens } : {}),
-          num_ctx: numCtx,
-        },
-      },
-      controller.signal,
-    );
+    reply.raw.on('close', onClose);
+    reply.raw.on('error', onClose);
+
+    let writeChunk: ((delta: Record<string, unknown>, finishReason: string | null) => void) | null =
+      null;
+
+    if (body.stream) {
+      // La respuesta SSE se abre antes de preparar el modelo para poder
+      // informar de cualquier error de liberación/carga con un evento claro.
+      reply.hijack();
+      reply.raw.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      writeChunk = (delta: Record<string, unknown>, finishReason: string | null) => {
+        if (reply.raw.writableEnded || reply.raw.destroyed) return;
+        reply.raw.write(
+          `data: ${JSON.stringify({
+            id: completionId,
+            object: 'chat.completion.chunk',
+            created,
+            model: body.model,
+            choices: [{ index: 0, delta, finish_reason: finishReason }],
+          })}\n\n`,
+        );
+      };
+      writeChunk({ role: 'assistant', content: '' }, null);
+    }
 
     try {
-      if (body.stream) {
-        reply.hijack();
-        reply.raw.writeHead(200, {
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          'Cache-Control': 'no-cache, no-transform',
-          Connection: 'keep-alive',
-          'X-Accel-Buffering': 'no',
-        });
-        const writeChunk = (delta: Record<string, unknown>, finishReason: string | null) => {
-          if (reply.raw.writableEnded || reply.raw.destroyed) return;
-          reply.raw.write(
-            `data: ${JSON.stringify({
-              id: completionId,
-              object: 'chat.completion.chunk',
-              created,
-              model: body.model,
-              choices: [{ index: 0, delta, finish_reason: finishReason }],
-            })}\n\n`,
-          );
-        };
-        reply.raw.on('close', onClose);
-        reply.raw.on('error', onClose);
-        writeChunk({ role: 'assistant', content: '' }, null);
+      // Antes de cargar el modelo pedido se libera cualquier otro que esté
+      // ocupando memoria (esperando si tiene una generación en curso).
+      await prepareModelForChat(body.model, { signal: controller.signal });
+      modelActive = true;
+      if (controller.signal.aborted) throw new Error('Cambio de modelo cancelado');
 
+      const stream = chatStream(
+        {
+          model: body.model,
+          messages: context,
+          stream: true,
+          ...(think !== undefined ? { think } : {}),
+          options: {
+            temperature: body.temperature ?? 0.8,
+            ...(body.top_p !== undefined ? { top_p: body.top_p } : {}),
+            ...(body.max_tokens !== undefined ? { num_predict: body.max_tokens } : {}),
+            num_ctx: numCtx,
+          },
+        },
+        controller.signal,
+      );
+
+      if (body.stream && writeChunk) {
         for await (const chunk of stream) {
           if (chunk.error) throw new Error(chunk.error);
           if (chunk.message?.content) {
@@ -365,7 +379,8 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
     } finally {
       clearTimeout(timeout);
       reply.raw.off('close', onClose);
-      modelFinished(body.model);
+      reply.raw.off('error', onClose);
+      if (modelActive) modelFinished(body.model);
     }
   });
 }

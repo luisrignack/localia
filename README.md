@@ -12,7 +12,7 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 - **Código resaltado** con Shiki (temas claro/oscuro), copia al portapapeles y lenguajes detectados automáticamente.
 - **Multiusuario** con roles `admin`/`user`. Las cuentas las crea un administrador; no hay registro abierto.
 - **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos con caducidad deslizante, inactividad (8 h) y **límite absoluto** (30 días), cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general. El **doble factor (MFA TOTP)** para administradores está desactivado por defecto y puede activarse o desactivarse desde **Usuarios y configuración**; las cuentas desactivadas reciben el mismo error genérico que unas credenciales incorrectas.
-- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, `gemma4*` y `minico-m2*`). Al cambiar de modelo, el anterior se descarga de memoria si no hay generaciones en curso.
+- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, `gemma4*` y `minico-m2*`). Solo el administrador cambia de modelo; los usuarios comunes usan siempre el fijado por él. Antes de cargar un modelo nuevo se espera a que terminen las generaciones en curso del anterior y se verifica su descarga de memoria. La interfaz muestra una barra indeterminada con las fases **Liberando → Cargando → Generando**.
 - **Edición de mensajes**: desde el lápiz de cualquier mensaje propio se corrige el texto, se descartan los turnos posteriores y se regenera la respuesta.
 - **Citas de adjuntos**: cuando el modelo usa un archivo adjunto lo cita como `[Fuente: nombre]` y la respuesta muestra chips con las fuentes citadas.
 - **Panel de consumo** (administradores): respuestas, tokens de entrada/salida, tiempo total y desglose por usuario y modelo.
@@ -100,7 +100,7 @@ En resumen: se construyen las imágenes y se descargan los modelos en una máqui
 | `OLLAMA_TIMEOUT_MS` | `10000` | Timeout de las consultas de modelos/versión. |
 | `MODEL_PATTERN` | `^(gemma4\|minico-m2)` | Regex de los modelos visibles y aceptados. |
 | `REASONING_EFFORT` | `auto` | Nivel de razonamiento (`auto`, `off`, `low`, `medium`, `high`, `max`). En `auto`, Minico M2 usa `low` y el resto su valor por defecto. |
-| `UNLOAD_ON_MODEL_SWITCH` | `1` | Descarga el modelo anterior al cambiarlo en una conversación. |
+| `UNLOAD_ON_MODEL_SWITCH` | `1` | Libera y verifica la descarga del modelo anterior antes de cargar uno nuevo, también al cambiar el modelo por defecto, en una conversación nueva o por la API compatible con OpenAI. |
 | `DEFAULT_USER_MODEL` | `gemma4:e2b-it-qat` | Modelo de los usuarios comunes si no hay otro guardado en la base. |
 | `DEFAULT_MODEL` | vacío | Fija el modelo de los usuarios comunes por entorno (tiene menos prioridad que la base). |
 | `MAX_USER_CONTEXT` | `32768` | Ventana de contexto máxima que puede elegir un usuario común. |

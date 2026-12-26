@@ -10,6 +10,7 @@ import type {
   Message,
   MfaSetupResponse,
   ModelsResponse,
+  ModelStatus,
   StatusResponse,
   UsageSummary,
   User,
@@ -146,6 +147,12 @@ export const api = {
   /* Modelos */
   models: () => request<ModelsResponse>('/api/models'),
 
+  switchModel: (model: string) =>
+    request<{ model: string; pending: string[] }>('/api/models/switch', {
+      method: 'POST',
+      body: { model },
+    }),
+
   /* Conversaciones */
   conversations: (q = '', signal?: AbortSignal) =>
     request<{ conversations: Conversation[] }>(
@@ -197,10 +204,13 @@ export const api = {
       Pick<Conversation, 'title' | 'model' | 'systemPrompt' | 'temperature' | 'numCtx' | 'pinned'>
     >,
   ) =>
-    request<{ conversation: Conversation }>(`/api/conversations/${id}`, {
-      method: 'PATCH',
-      body: patch,
-    }),
+    request<{ conversation: Conversation; modelSwitch?: { pending: string[] } | null }>(
+      `/api/conversations/${id}`,
+      {
+        method: 'PATCH',
+        body: patch,
+      },
+    ),
 
   editMessage: (conversationId: string, messageId: string, content: string) =>
     request<{ message: Message; deletedMessageIds: string[] }>(
@@ -258,10 +268,13 @@ export const api = {
   getDefaultModel: () => request<{ model: string }>('/api/admin/settings/default-model'),
 
   setDefaultModel: (model: string) =>
-    request<{ model: string }>('/api/admin/settings/default-model', {
-      method: 'PATCH',
-      body: { model },
-    }),
+    request<{ model: string; modelSwitch?: { pending: string[] } | null }>(
+      '/api/admin/settings/default-model',
+      {
+        method: 'PATCH',
+        body: { model },
+      },
+    ),
 
   getAssistantLayout: () =>
     request<{ layout: AssistantLayout }>('/api/admin/settings/assistant-layout'),
@@ -346,6 +359,7 @@ export interface StreamHandlers {
     attachments?: AttachmentMeta[];
     numCtx?: number | null;
   }) => void;
+  onModelStatus?: (status: ModelStatus) => void;
   onThinking?: (text: string) => void;
   onToken?: (text: string) => void;
   onDone?: (data: {
@@ -421,6 +435,9 @@ export async function streamMessage(
     switch (event) {
       case 'meta':
         handlers.onMeta?.(payload as never);
+        break;
+      case 'model-status':
+        handlers.onModelStatus?.(payload as ModelStatus);
         break;
       case 'thinking':
         handlers.onThinking?.((payload as { text: string }).text);

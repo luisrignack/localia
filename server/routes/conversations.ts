@@ -4,7 +4,7 @@ import { config } from '../config.ts';
 import { authenticate } from '../security.ts';
 import * as store from '../store.ts';
 import { badRequest, notFound, HttpError } from '../errors.ts';
-import { chatStream, isAllowedModel, listModels, thinkingOption, unloadModel } from '../ollama.ts';
+import { chatStream, isAllowedModel, listModels, thinkingOption } from '../ollama.ts';
 import { detectDocumentKind, documentInstruction, type DocumentKind } from '../documents/kind.ts';
 import { buildDocx, docxTitle } from '../documents/docx.ts';
 import { buildPptx, pptxTitle } from '../documents/pptx.ts';
@@ -32,13 +32,12 @@ import {
   messageDocumentSchema,
   messageSchema,
   modelFinished,
-  modelInUse,
-  modelStarted,
   owned,
   paramsSchema,
-  pendingUnloads,
   pickStats,
+  prepareModelForChat,
   promptBudget,
+  releaseOtherModels,
   sseHeaders,
   startHeartbeat,
   updateSchema,
@@ -182,14 +181,15 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
 
     const conversation = store.updateConversation(id, req.auth!.user.id, patch);
 
-    // Al cambiar de modelo se libera el anterior para no acumular pesos en RAM,
-    // salvo que otra generación lo esté usando en este momento.
+    // Al cambiar de modelo se libera el anterior para no acumular pesos en RAM.
+    // Si otra generación lo está usando, se marca para descargarlo al terminar.
+    let modelSwitch: { pending: string[] } | null = null;
     if (config.unloadOnSwitch && patch.model && patch.model !== previous.model) {
-      if (modelInUse(previous.model)) pendingUnloads.add(previous.model);
-      else void unloadModel(previous.model);
+      const result = await releaseOtherModels(patch.model, { waitForInUse: false });
+      modelSwitch = { pending: result.pending };
     }
 
-    return { conversation };
+    return { conversation, modelSwitch };
   });
 
   app.delete('/api/conversations/:id', { preHandler: authenticate }, async (req, reply) => {
@@ -500,6 +500,7 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
         let failure: string | null = null;
         let failureStalled = false;
         let timedOut = false;
+        let modelActive = false;
 
         // Corte global de la generación. Sin `timedOut`, el aborto se confundía
         // con un cierre del cliente y el usuario no recibía ningún aviso.
@@ -511,14 +512,23 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
         // Si Ollama no manda nada en este tiempo, la petición queda colgada.
         // Se corta con un mensaje claro en vez de dejar la interfaz en «pensando».
         const firstTokenMs = 240_000;
-        let idle: NodeJS.Timeout | null = setTimeout(() => {
-          failureStalled = true;
-          controller.abort();
-        }, firstTokenMs);
-
-        modelStarted(activeModel);
+        let idle: NodeJS.Timeout | null = null;
 
         try {
+          // Antes de cargar el modelo nuevo se espera a que terminen las
+          // generaciones de otros modelos y se liberan de memoria.
+          await prepareModelForChat(activeModel, {
+            signal: controller.signal,
+            onPhase: (phase) => send('model-status', phase),
+          });
+          modelActive = true;
+          if (controller.signal.aborted) throw new Error('Cambio de modelo cancelado');
+
+          idle = setTimeout(() => {
+            failureStalled = true;
+            controller.abort();
+          }, firstTokenMs);
+
           const think = thinkingOption(modelInfo);
           const stream = chatStream(
             {
@@ -531,8 +541,14 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
             controller.signal,
           );
 
+          let firstChunk = true;
           for await (const chunk of stream) {
             if (chunk.error) throw new Error(chunk.error);
+
+            if (firstChunk) {
+              firstChunk = false;
+              send('model-status', { phase: 'ready', model: activeModel });
+            }
 
             // Un trozo nuevo reinicia la espera: la generación avanza.
             if (idle) clearTimeout(idle);
@@ -573,7 +589,7 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
           raw.off('close', onClose);
           // El listener de error se queda: si el socket falla al vaciar los
           // últimos bytes, sin él el proceso moriría por un 'error' no capturado.
-          modelFinished(activeModel);
+          if (modelActive) modelFinished(activeModel);
         }
 
         let assistant: store.Message | null = null;

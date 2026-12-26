@@ -714,6 +714,33 @@ test('el usuario común queda forzado al modelo e2b y el admin puede fijar otro'
   });
   assert.equal(forbiddenChange.statusCode, 403);
 
+  // En una conversación nueva el admin cambia de modelo con /api/models/switch;
+  // el usuario común tampoco puede llamarlo.
+  const forbiddenSwitch = await app.inject({
+    method: 'POST',
+    url: '/api/models/switch',
+    headers: commonHeaders,
+    payload: { model: 'gemma4:e4b-it-qat' },
+  });
+  assert.equal(forbiddenSwitch.statusCode, 403);
+
+  const adminSwitch = await app.inject({
+    method: 'POST',
+    url: '/api/models/switch',
+    headers: adminHeaders,
+    payload: { model: 'gemma4:e4b-it-qat' },
+  });
+  assert.equal(adminSwitch.statusCode, 200, adminSwitch.body);
+  assert.equal(json(adminSwitch).model, 'gemma4:e4b-it-qat');
+
+  const uninstalledSwitch = await app.inject({
+    method: 'POST',
+    url: '/api/models/switch',
+    headers: adminHeaders,
+    payload: { model: 'no-permitido:latest' },
+  });
+  assert.equal(uninstalledSwitch.statusCode, 400, uninstalledSwitch.body);
+
   // El admin sí fija otro modelo y las conversaciones nuevas del usuario común lo usan.
   const changed = await app.inject({
     method: 'PATCH',

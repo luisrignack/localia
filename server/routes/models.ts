@@ -1,9 +1,12 @@
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { config } from '../config.ts';
-import { authenticate } from '../security.ts';
-import { listModels, ollamaVersion, type OllamaModel } from '../ollama.ts';
+import { badRequest } from '../errors.ts';
+import { authenticate, requireAdmin } from '../security.ts';
+import { isAllowedModel, listModels, ollamaVersion, type OllamaModel } from '../ollama.ts';
 import * as store from '../store.ts';
 import type { AssistantLayout } from '../store.ts';
+import { releaseOtherModels } from './conversation-helpers.ts';
 
 interface ModelsPayload {
   online: boolean;
@@ -30,6 +33,15 @@ let cache: { at: number; data: ModelsPayload } | null = null;
 const TTL_MS = 5_000;
 
 export default async function modelRoutes(app: FastifyInstance): Promise<void> {
+  // El admin puede cambiar de modelo antes de crear una conversación. Se
+  // libera cualquier otro modelo cargado para dejar sitio al nuevo.
+  app.post('/api/models/switch', { preHandler: requireAdmin }, async (req) => {
+    const { model } = z.object({ model: z.string().trim().min(1).max(200) }).parse(req.body ?? {});
+    if (!isAllowedModel(model)) throw badRequest('Modelo no permitido');
+    const result = await releaseOtherModels(model, { waitForInUse: false });
+    return { model, pending: result.pending };
+  });
+
   app.get('/api/models', { preHandler: authenticate }, async (req) => {
     const defaultModel = resolveDefaultModel();
     const assistantLayout = store.getAssistantLayout();

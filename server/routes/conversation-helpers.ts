@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { badRequest, notFound } from '../errors.ts';
 import * as store from '../store.ts';
-import { unloadModel, type ChatChunk } from '../ollama.ts';
+import { loadedModelNames, unloadModel, type ChatChunk } from '../ollama.ts';
 
 export const idSchema = z.string().min(8).max(64);
 export const shareTokenSchema = z.string().min(16).max(128);
@@ -66,12 +66,40 @@ const activeModels = new Map<string, number>();
 // Descargas aplazadas: se cambiaron de modelo mientras generaban.
 export const pendingUnloads = new Set<string>();
 
+// Descargas en curso, para no lanzar dos keep_alive=0 del mismo modelo.
+const unloadPromises = new Map<string, Promise<boolean>>();
+
+// Esperas de quien necesita que un modelo termine de usarse.
+const modelIdleWaiters = new Map<string, Set<() => void>>();
+
+// Serializa los cambios de modelo para que dos peticiones no intenten cargar
+// modelos distintos a la vez.
+let modelSwitchQueue: Promise<unknown> = Promise.resolve();
+
+function withModelSwitchLock<T>(task: () => Promise<T>): Promise<T> {
+  const run = modelSwitchQueue.then(task, task);
+  modelSwitchQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 export function modelInUse(model: string): boolean {
   return (activeModels.get(model) ?? 0) > 0;
 }
 
 export function modelStarted(model: string): void {
   activeModels.set(model, (activeModels.get(model) ?? 0) + 1);
+}
+
+function notifyModelIdle(model: string): void {
+  const waiters = modelIdleWaiters.get(model);
+  if (!waiters) return;
+  modelIdleWaiters.delete(model);
+  for (const resolve of waiters) resolve();
 }
 
 export function modelFinished(model: string): void {
@@ -81,8 +109,179 @@ export function modelFinished(model: string): void {
     return;
   }
   activeModels.delete(model);
+  notifyModelIdle(model);
   // Si se cambió de modelo mientras generaba, se descarga ahora.
-  if (pendingUnloads.delete(model)) void unloadModel(model);
+  if (pendingUnloads.delete(model)) void releaseModel(model);
+}
+
+/** Espera a que no quede ninguna generación activa del modelo. */
+export function waitForModelIdle(model: string, signal?: AbortSignal): Promise<void> {
+  if (!modelInUse(model)) return Promise.resolve();
+  return new Promise<void>((resolve, reject) => {
+    const waiters = modelIdleWaiters.get(model) ?? new Set<() => void>();
+    const done = () => {
+      signal?.removeEventListener('abort', onAbort);
+      waiters.delete(done);
+      if (waiters.size === 0) modelIdleWaiters.delete(model);
+      resolve();
+    };
+    const onAbort = () => {
+      waiters.delete(done);
+      if (waiters.size === 0) modelIdleWaiters.delete(model);
+      reject(new Error('Cambio de modelo cancelado'));
+    };
+    waiters.add(done);
+    modelIdleWaiters.set(model, waiters);
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (signal?.aborted) onAbort();
+  });
+}
+
+async function unloadAndWait(model: string): Promise<boolean> {
+  try {
+    const before = await loadedModelNames();
+    if (!before.includes(model)) return true;
+  } catch {
+    return false;
+  }
+  await unloadModel(model);
+  // Ollama puede responder antes de terminar de liberar la memoria. Se
+  // comprueba /api/ps hasta que el modelo desaparezca.
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      const loaded = await loadedModelNames();
+      if (!loaded.includes(model)) return true;
+    } catch {
+      return false;
+    }
+    await delay(250);
+  }
+  return false;
+}
+
+/** Descarga un modelo si no tiene generaciones activas; si las tiene, lo aplaza. */
+export async function releaseModel(model: string): Promise<boolean> {
+  if (modelInUse(model)) {
+    pendingUnloads.add(model);
+    return false;
+  }
+  pendingUnloads.delete(model);
+  const existing = unloadPromises.get(model);
+  if (existing) return existing;
+  const promise = unloadAndWait(model).finally(() => {
+    unloadPromises.delete(model);
+  });
+  unloadPromises.set(model, promise);
+  return promise;
+}
+
+export interface ModelPhase {
+  phase: 'waiting' | 'unloading' | 'loading' | 'ready';
+  model: string;
+  blocking?: string;
+  releasing?: string;
+}
+
+interface ReleaseOptions {
+  signal?: AbortSignal;
+  onPhase?: (phase: ModelPhase) => void;
+  waitForInUse?: boolean;
+}
+
+async function releaseOtherModel(
+  other: string,
+  keepModel: string,
+  options: ReleaseOptions,
+  pending: string[],
+): Promise<void> {
+  const { signal, onPhase, waitForInUse = true } = options;
+  while (true) {
+    if (signal?.aborted) throw new Error('Cambio de modelo cancelado');
+    if (modelInUse(other)) {
+      if (!waitForInUse) {
+        pendingUnloads.add(other);
+        if (!pending.includes(other)) pending.push(other);
+        return;
+      }
+      onPhase?.({ phase: 'waiting', model: keepModel, blocking: other });
+      await waitForModelIdle(other, signal);
+      continue;
+    }
+    onPhase?.({ phase: 'unloading', model: keepModel, releasing: other });
+    const released = await releaseModel(other);
+    if (released) return;
+    // Si otra petición lo volvió a usar justo ahora, se reintenta.
+    if (!modelInUse(other)) throw new Error(`No se pudo liberar ${other} de memoria`);
+  }
+}
+
+async function readLoadedModelNames(): Promise<string[] | null> {
+  try {
+    return await loadedModelNames();
+  } catch {
+    return null;
+  }
+}
+
+async function releaseOtherModelsLocked(
+  keepModel: string,
+  options: ReleaseOptions = {},
+): Promise<{ loaded: boolean; pending: string[] }> {
+  const pending: string[] = [];
+  let loaded = (await readLoadedModelNames()) ?? [];
+
+  const others = new Set<string>([...loaded, ...activeModels.keys(), ...pendingUnloads]);
+  others.delete(keepModel);
+  for (const other of others) {
+    await releaseOtherModel(other, keepModel, options, pending);
+  }
+
+  // Revisa /api/ps una vez más por si otro cliente cargó algo durante la espera.
+  const after = await readLoadedModelNames();
+  if (after) {
+    for (const other of after) {
+      if (other === keepModel) continue;
+      await releaseOtherModel(other, keepModel, options, pending);
+    }
+    loaded = after;
+  }
+
+  return {
+    loaded: loaded.includes(keepModel) || modelInUse(keepModel),
+    pending,
+  };
+}
+
+/**
+ * Libera de memoria cualquier modelo distinto de `keepModel`.
+ * Con `waitForInUse: false` no espera a las generaciones en curso: las marca
+ * para descargarlas cuando terminen.
+ */
+export function releaseOtherModels(
+  keepModel: string,
+  options: ReleaseOptions = {},
+): Promise<{ loaded: boolean; pending: string[] }> {
+  return withModelSwitchLock(() => releaseOtherModelsLocked(keepModel, options));
+}
+
+/**
+ * Deja la memoria lista para cargar `model`: espera a que terminen las
+ * generaciones de otros modelos, los descarga y solo entonces permite que
+ * Ollama cargue el nuevo.
+ */
+export function prepareModelForChat(
+  model: string,
+  options: ReleaseOptions = {},
+): Promise<{ loaded: boolean }> {
+  return withModelSwitchLock(async () => {
+    const result = await releaseOtherModelsLocked(model, { ...options, waitForInUse: true });
+    // El modelo queda marcado como activo dentro del mismo bloqueo: así otra
+    // petición para otro modelo no puede colarse antes de cargarlo.
+    modelStarted(model);
+    if (!result.loaded) options.onPhase?.({ phase: 'loading', model });
+    return { loaded: result.loaded };
+  });
 }
 
 export function deriveTitle(text: string): string {

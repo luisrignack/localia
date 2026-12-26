@@ -6,10 +6,28 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-// Ollama de mentira: responde a /api/tags, /api/ps, /api/version y /api/chat.
-// Permite probar el streaming SSE sin un modelo real.
+// Ollama de mentira: responde a /api/tags, /api/ps, /api/version, /api/generate
+// y /api/chat. Permite probar streaming SSE, descarga y orden de carga.
 const calls: string[] = [];
+const events: string[] = [];
 const chatPayloads: any[] = [];
+let loadedModels: string[] = [];
+
+// Para probar la espera de una generación en curso: el modelo indicado retiene
+// su respuesta hasta que la prueba llama a releaseHeldChat().
+let heldModel: string | null = null;
+let releaseHeldChat: (() => void) | null = null;
+let heldChatStarted: (() => void) | null = null;
+
+function waitForHeldChat(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    heldChatStarted = resolve;
+  });
+}
+
+function releaseHeld(): void {
+  releaseHeldChat?.();
+}
 
 const ollama = createServer((req, res) => {
   calls.push(`${req.method} ${req.url}`);
@@ -29,7 +47,14 @@ const ollama = createServer((req, res) => {
             name: 'gemma4:e2b-it-qat',
             modified_at: '2026-01-01T00:00:00Z',
             size: 1024,
-            details: { parameter_size: '2B', quantization_level: 'Q4' },
+            details: { parameter_size: '2B', quantization_level: 'Q4', family: 'gemma4' },
+            capabilities: ['completion', 'thinking', 'vision'],
+          },
+          {
+            name: 'gemma4:e4b-it-qat',
+            modified_at: '2026-01-01T00:00:00Z',
+            size: 1024,
+            details: { parameter_size: '4B', quantization_level: 'Q4', family: 'gemma4' },
             capabilities: ['completion', 'thinking', 'vision'],
           },
           {
@@ -54,7 +79,36 @@ const ollama = createServer((req, res) => {
 
   if (req.url === '/api/ps') {
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ models: [] }));
+    res.end(
+      JSON.stringify({
+        models: loadedModels.map((name) => ({
+          name,
+          expires_at: '2026-12-26T23:59:59Z',
+          size_vram: 1024,
+        })),
+      }),
+    );
+    return;
+  }
+
+  if (req.url === '/api/generate') {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      let parsed: { model?: string; keep_alive?: number } = {};
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        /* cuerpo inválido */
+      }
+      events.push(`unload:${parsed.model}:${parsed.keep_alive}`);
+      loadedModels = loadedModels.filter((name) => name !== parsed.model);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ done: true, done_reason: 'unload' }));
+    });
     return;
   }
 
@@ -64,12 +118,23 @@ const ollama = createServer((req, res) => {
     req.on('data', (chunk) => {
       body += chunk;
     });
-    req.on('end', () => {
+    req.on('end', async () => {
+      let parsed: any = null;
       try {
-        chatPayloads.push(JSON.parse(body));
+        parsed = JSON.parse(body);
+        chatPayloads.push(parsed);
       } catch {
         chatPayloads.push(null);
       }
+      events.push(`chat:${parsed?.model}`);
+
+      if (parsed?.model && parsed.model === heldModel) {
+        heldChatStarted?.();
+        await new Promise<void>((resolve) => {
+          releaseHeldChat = resolve;
+        });
+      }
+
       res.writeHead(200, { 'content-type': 'application/x-ndjson' });
       res.write(JSON.stringify({ message: { role: 'assistant', thinking: 'pienso' } }) + '\n');
       res.write(JSON.stringify({ message: { role: 'assistant', content: '# Título\n\n' } }) + '\n');
@@ -177,6 +242,133 @@ test('envía el razonamiento y el texto como eventos SSE y guarda la respuesta',
   assert.equal(saved[1].role, 'assistant');
   assert.equal(saved[1].model, 'gemma4:e2b-it-qat');
   assert.equal(chatPayloads.at(-1)?.think, true, 'Gemma 4 mantiene su nivel por defecto');
+});
+
+test('libera el modelo anterior antes de cargar el nuevo y emite las fases', async () => {
+  loadedModels = ['gemma4:e4b-it-qat'];
+  events.length = 0;
+
+  const res = await app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversationId}/messages`,
+    headers,
+    payload: { content: 'Hola con el modelo nuevo' },
+  });
+
+  assert.equal(res.statusCode, 200, res.body);
+  const unloadIndex = events.indexOf('unload:gemma4:e4b-it-qat:0');
+  const chatIndex = events.indexOf('chat:gemma4:e2b-it-qat');
+  assert.ok(unloadIndex >= 0, 'debe pedir la descarga del modelo anterior');
+  assert.ok(chatIndex > unloadIndex, 'el chat nuevo no empieza hasta descargar el anterior');
+  assert.deepEqual(loadedModels, [], 'el modelo anterior ya no está en /api/ps');
+
+  const statuses = [...res.body.matchAll(/event: model-status\ndata: (.+)/g)].map((match) =>
+    JSON.parse(match[1]),
+  );
+  assert.deepEqual(
+    statuses.map((status) => status.phase),
+    ['unloading', 'loading', 'ready'],
+  );
+  assert.equal(statuses[0].releasing, 'gemma4:e4b-it-qat');
+  assert.equal(statuses[1].model, 'gemma4:e2b-it-qat');
+  assert.equal(statuses[2].model, 'gemma4:e2b-it-qat');
+});
+
+test('espera a que termine una generación del modelo anterior antes de liberarlo', async () => {
+  const createdA = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers,
+    payload: { model: 'gemma4:e4b-it-qat' },
+  });
+  assert.equal(createdA.statusCode, 201, createdA.body);
+  const conversationA = json(createdA).conversation.id as string;
+
+  const createdB = await app.inject({
+    method: 'POST',
+    url: '/api/conversations',
+    headers,
+    payload: { model: 'gemma4:e2b-it-qat' },
+  });
+  assert.equal(createdB.statusCode, 201, createdB.body);
+  const conversationB = json(createdB).conversation.id as string;
+
+  loadedModels = ['gemma4:e4b-it-qat'];
+  events.length = 0;
+  heldModel = 'gemma4:e4b-it-qat';
+  releaseHeldChat = null;
+  const held = waitForHeldChat();
+
+  const first = app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversationA}/messages`,
+    headers,
+    payload: { content: 'Genera despacio con el modelo anterior' },
+  });
+  await held;
+
+  const second = app.inject({
+    method: 'POST',
+    url: `/api/conversations/${conversationB}/messages`,
+    headers,
+    payload: { content: 'Ahora con el modelo nuevo' },
+  });
+
+  try {
+    // Mientras la generación anterior sigue viva no se descarga ni se carga nada.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(events.filter((event) => event.startsWith('unload:')).length, 0);
+    assert.equal(events.includes('chat:gemma4:e2b-it-qat'), false);
+
+    releaseHeld();
+    const [firstRes, secondRes] = await Promise.all([first, second]);
+    assert.equal(firstRes.statusCode, 200, firstRes.body);
+    assert.equal(secondRes.statusCode, 200, secondRes.body);
+
+    const firstChat = events.indexOf('chat:gemma4:e4b-it-qat');
+    const unload = events.indexOf('unload:gemma4:e4b-it-qat:0');
+    const secondChat = events.indexOf('chat:gemma4:e2b-it-qat');
+    assert.ok(firstChat >= 0 && unload > firstChat, 'primero termina la generación en curso');
+    assert.ok(secondChat > unload, 'después se descarga y solo entonces se carga el nuevo');
+
+    const statuses = [...secondRes.body.matchAll(/event: model-status\ndata: (.+)/g)].map((match) =>
+      JSON.parse(match[1]),
+    );
+    assert.deepEqual(
+      statuses.map((status) => status.phase),
+      ['waiting', 'unloading', 'loading', 'ready'],
+    );
+    assert.equal(statuses[0].blocking, 'gemma4:e4b-it-qat');
+  } finally {
+    releaseHeld();
+    heldModel = null;
+    releaseHeldChat = null;
+    heldChatStarted = null;
+  }
+});
+
+test('cambiar el modelo por defecto del admin descarga el anterior de memoria', async () => {
+  loadedModels = ['gemma4:e2b-it-qat'];
+  events.length = 0;
+
+  const res = await app.inject({
+    method: 'PATCH',
+    url: '/api/admin/settings/default-model',
+    headers,
+    payload: { model: 'gemma4:e4b-it-qat' },
+  });
+  assert.equal(res.statusCode, 200, res.body);
+  assert.equal(json(res).model, 'gemma4:e4b-it-qat');
+  assert.ok(events.includes('unload:gemma4:e2b-it-qat:0'));
+
+  loadedModels = [];
+  const restored = await app.inject({
+    method: 'PATCH',
+    url: '/api/admin/settings/default-model',
+    headers,
+    payload: { model: 'gemma4:e2b-it-qat' },
+  });
+  assert.equal(restored.statusCode, 200, restored.body);
 });
 
 test('Minico M2 usa esfuerzo de razonamiento bajo para no quedarse pensando', async () => {

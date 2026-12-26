@@ -58,6 +58,7 @@ export default function ChatPage({
   const isAdmin = user.role === 'admin';
   const [online, setOnline] = useState(false);
   const [model, setModel] = useState(() => localStorage.getItem('localia.model') ?? '');
+  const [switchingModel, setSwitchingModel] = useState(false);
   const [search, setSearch] = useState('');
   const [input, setInput] = useState('');
   const [documentMode, setDocumentMode] = useState<DocumentMode>(null);
@@ -218,14 +219,15 @@ export default function ChatPage({
     [navigate, push],
   );
 
-  const { live, setLive, streaming, streamingRef, abortRef, runStream, stop } = useChatStream({
-    push,
-    search,
-    refreshConversations,
-    loadConversation,
-    setConversation,
-    setMessages,
-  });
+  const { live, setLive, modelStatus, streaming, streamingRef, abortRef, runStream, stop } =
+    useChatStream({
+      push,
+      search,
+      refreshConversations,
+      loadConversation,
+      setConversation,
+      setMessages,
+    });
 
   useEffect(() => {
     // Los archivos pendientes pertenecen al borrador de la conversación abierta.
@@ -553,14 +555,24 @@ export default function ChatPage({
   };
 
   const changeModel = async (next: string) => {
-    if (!isAdmin) return;
+    if (!isAdmin || next === model) return;
+    const previous = model;
     setModel(next);
-    if (!conversation) return;
+    setSwitchingModel(true);
     try {
-      const data = await api.updateConversation(conversation.id, { model: next });
-      setConversation(data.conversation);
+      if (conversation) {
+        const data = await api.updateConversation(conversation.id, { model: next });
+        setConversation(data.conversation);
+      } else {
+        // En una conversación nueva no hay PATCH que libere el modelo anterior:
+        // el servidor lo descarga antes de permitir cargar el elegido.
+        await api.switchModel(next);
+      }
     } catch (err) {
+      setModel(previous);
       push(err instanceof ApiError ? err.message : 'No se pudo cambiar el modelo', 'error');
+    } finally {
+      setSwitchingModel(false);
     }
   };
 
@@ -683,6 +695,7 @@ export default function ChatPage({
           defaultModel={defaultModel}
           online={online}
           streaming={streaming}
+          switchingModel={switchingModel}
           sidebarCollapsed={historyCollapsed}
           onOpenSidebar={openHistory}
           onModelChange={changeModel}
@@ -755,6 +768,7 @@ export default function ChatPage({
                 thinking={live.thinking}
                 model={activeModelName}
                 streaming={streaming}
+                status={modelStatus}
               />
             )}
           </div>

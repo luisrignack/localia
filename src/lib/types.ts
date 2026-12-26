@@ -169,6 +169,15 @@ export interface LiveChunk {
   content: string;
 }
 
+export type ModelPhase = 'waiting' | 'unloading' | 'loading' | 'ready';
+
+export interface ModelStatus {
+  phase: ModelPhase;
+  model: string;
+  blocking?: string;
+  releasing?: string;
+}
+
 export interface UsageRow {
   messages: number;
   promptTokens: number;

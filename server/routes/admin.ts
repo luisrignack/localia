@@ -7,6 +7,7 @@ import * as store from '../store.ts';
 import { badRequest, conflict, notFound } from '../errors.ts';
 import { removeDocumentFiles } from '../documents/store.ts';
 import { isAllowedModel } from '../ollama.ts';
+import { releaseOtherModels } from './conversation-helpers.ts';
 
 const usernameSchema = z
   .string()
@@ -47,11 +48,16 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     const { model } = z.object({ model: z.string().trim().min(1).max(200) }).parse(req.body ?? {});
     if (!isAllowedModel(model)) throw badRequest('Modelo no permitido');
     const previous = store.getDefaultModel() || config.defaultModelEnv || config.defaultUserModel;
+    let modelSwitch: { pending: string[] } | null = null;
     if (previous !== model) {
       store.setDefaultModel(model);
       auditAdmin(req, 'default_model_changed', null, `${previous} → ${model}`);
+      if (config.unloadOnSwitch) {
+        const result = await releaseOtherModels(model, { waitForInUse: false });
+        modelSwitch = { pending: result.pending };
+      }
     }
-    return { model };
+    return { model, modelSwitch };
   });
 
   // Estilo de presentación de los asistentes para todos los usuarios.

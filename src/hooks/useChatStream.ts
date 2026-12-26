@@ -1,6 +1,6 @@
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { api, ApiError, streamMessage } from '../lib/api.ts';
-import type { Conversation, LiveChunk, Message } from '../lib/types.ts';
+import type { Conversation, LiveChunk, Message, ModelStatus } from '../lib/types.ts';
 
 type Push = (message: string, kind?: 'error' | 'success' | 'info') => void;
 
@@ -34,6 +34,7 @@ export function useChatStream({
   setMessages,
 }: Options) {
   const [live, setLive] = useState<LiveChunk | null>(null);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   const [streaming, setStreaming] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const streamingRef = useRef(false);
@@ -78,6 +79,7 @@ export function useChatStream({
     abortRef.current = controller;
     setStreaming(true);
     setLive({ content: '', thinking: '' });
+    setModelStatus(null);
 
     const acc = { content: '', thinking: '' };
     let flushTimer: number | null = null;
@@ -121,6 +123,9 @@ export function useChatStream({
               );
             }
           },
+          onModelStatus: (status) => {
+            setModelStatus(status);
+          },
           onThinking: (text) => {
             acc.thinking += text;
             schedule();
@@ -132,6 +137,7 @@ export function useChatStream({
           onDone: (done) => {
             if (flushTimer !== null) window.clearTimeout(flushTimer);
             setLive(null);
+            setModelStatus(null);
             setMessages((current) => {
               const cleaned = current.filter((message) => !message.id.startsWith('temp-'));
               return done.message
@@ -168,6 +174,7 @@ export function useChatStream({
           'error',
         );
         setLive(null);
+        setModelStatus(null);
         void loadConversation(conversationId);
       }
     } finally {
@@ -175,6 +182,7 @@ export function useChatStream({
       abortRef.current = null;
       setStreaming(false);
       setLive(null);
+      setModelStatus(null);
     }
   };
 
@@ -182,5 +190,14 @@ export function useChatStream({
     abortRef.current?.abort();
   };
 
-  return { live, setLive, streaming, streamingRef, abortRef, runStream, stop };
+  return {
+    live,
+    setLive,
+    modelStatus,
+    streaming,
+    streamingRef,
+    abortRef,
+    runStream,
+    stop,
+  };
 }

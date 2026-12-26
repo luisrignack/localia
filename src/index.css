@@ -419,11 +419,40 @@ select.control {
   animation-delay: 0.3s;
 }
 
+@keyframes indeterminate-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(240%);
+  }
+}
+.indeterminate-bar {
+  overflow: hidden;
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+}
+.indeterminate-bar::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, var(--c-accent), transparent);
+  animation: indeterminate-slide 1.25s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-in,
   .cursor-blink,
-  .thinking-dots span {
+  .thinking-dots span,
+  .indeterminate-bar::after {
     animation: none;
+  }
+  .indeterminate-bar::after {
+    width: 100%;
+    opacity: 0.55;
+    transform: none;
   }
 }
 

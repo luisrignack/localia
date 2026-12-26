@@ -92,6 +92,12 @@ export async function listModels(): Promise<OllamaModel[]> {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Nombres de los modelos que Ollama tiene cargados en memoria ahora mismo. */
+export async function loadedModelNames(): Promise<string[]> {
+  const ps = await getJson<PsResponse>('/api/ps');
+  return (ps.models ?? []).map((model) => model.name);
+}
+
 export function isAllowedModel(name: string): boolean {
   return (
     typeof name === 'string' &&
