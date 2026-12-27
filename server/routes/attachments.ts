@@ -115,30 +115,36 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
         );
       }
 
-      // Cuota por usuario: se comprueba antes de guardar nada.
+      // Cuota por usuario: se comprueba antes de extraer para no gastar CPU,
+      // y de forma atómica al insertar para evitar carreras entre subidas.
       const quotaBytes = config.maxUserStorageMb * 1024 * 1024;
       const usedBytes = store.getUserStorageBytes(userId);
-      if (usedBytes + body.length > quotaBytes) {
-        const usedMb = Math.round((usedBytes / (1024 * 1024)) * 10) / 10;
-        throw new HttpError(
+      const quotaError = (used: number) => {
+        const usedMb = Math.round((used / (1024 * 1024)) * 10) / 10;
+        return new HttpError(
           413,
           `Has alcanzado tu cuota de almacenamiento (${config.maxUserStorageMb} MB; usas ${usedMb} MB). Elimina archivos o conversaciones antiguas antes de subir más.`,
         );
-      }
+      };
+      if (usedBytes + body.length > quotaBytes) throw quotaError(usedBytes);
 
       if (isImageKind(expectedKind)) {
-        const row = store.addAttachment({
-          userId,
-          filename,
-          kind: expectedKind,
-          bytes: body.length,
-          chars: 0,
-          truncated: false,
-          text: '',
-          imageData: body,
-        });
+        const result = store.addAttachmentWithinQuota(
+          {
+            userId,
+            filename,
+            kind: expectedKind,
+            bytes: body.length,
+            chars: 0,
+            truncated: false,
+            text: '',
+            imageData: body,
+          },
+          quotaBytes,
+        );
+        if (!result.attachment) throw quotaError(result.usedBytes);
         reply.code(201);
-        return { attachment: toClientAttachment(row) };
+        return { attachment: toClientAttachment(result.attachment) };
       }
 
       let extracted: Awaited<ReturnType<typeof extractAttachmentInWorker>>;
@@ -148,18 +154,22 @@ export default async function attachmentRoutes(app: FastifyInstance): Promise<vo
         throw badRequest(err instanceof Error ? err.message : 'No se pudo leer el archivo');
       }
 
-      const row = store.addAttachment({
-        userId,
-        filename,
-        kind: extracted.kind,
-        bytes: body.length,
-        chars: extracted.chars,
-        truncated: extracted.truncated,
-        text: extracted.text,
-      });
+      const result = store.addAttachmentWithinQuota(
+        {
+          userId,
+          filename,
+          kind: extracted.kind,
+          bytes: body.length,
+          chars: extracted.chars,
+          truncated: extracted.truncated,
+          text: extracted.text,
+        },
+        quotaBytes,
+      );
+      if (!result.attachment) throw quotaError(result.usedBytes);
 
       reply.code(201);
-      return { attachment: toClientAttachment(row) };
+      return { attachment: toClientAttachment(result.attachment) };
     },
   );
 

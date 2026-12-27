@@ -44,8 +44,8 @@ function wrongCode(secret: string): string {
   return String((Number(code) + 1) % 1_000_000).padStart(6, '0');
 }
 
-// Alta inicial de administrador: por defecto el doble factor está desactivado
-// y el administrador entra solo con contraseña.
+// Alta inicial: por defecto el MFA es obligatorio para administradores, así
+// que el alta crea el desafío de enrolamiento sin emitir cookie de sesión.
 const status = await app.inject({ method: 'GET', url: '/api/status' });
 assert.deepEqual(json(status), { ok: true });
 const baseCsrf = readCookie(status.headers['set-cookie'], 'localia_csrf');
@@ -58,63 +58,14 @@ const setup = await app.inject({
   payload: { username: 'admin', password: 'secreto-admin-mfa-123', displayName: 'Admin MFA' },
 });
 assert.equal(setup.statusCode, 200, setup.body);
-assert.equal(json(setup).mfaRequired, undefined);
-assert.equal(json(setup).user.role, 'admin');
-assert.equal(json(setup).user.mfaEnabled, false);
-const initialSession = readCookie(setup.headers['set-cookie'], 'localia_session');
-const initialCsrf = readCookie(setup.headers['set-cookie'], 'localia_csrf') ?? baseCsrf;
-assert.ok(initialSession, 'sin MFA obligatorio el alta ya inicia sesión');
-const initialHeaders = {
-  cookie: `localia_session=${initialSession}; localia_csrf=${initialCsrf}`,
-  'x-csrf-token': initialCsrf,
-};
-
-const meSinMfa = await app.inject({
-  method: 'GET',
-  url: '/api/me',
-  headers: { cookie: initialHeaders.cookie },
-});
-assert.equal(meSinMfa.statusCode, 200);
-assert.equal(json(meSinMfa).user.mfaEnabled, false);
-
-// El administrador activa el doble factor desde la configuración.
-const defaultSetting = await app.inject({
-  method: 'GET',
-  url: '/api/admin/settings/admin-mfa',
-  headers: { cookie: initialHeaders.cookie },
-});
-assert.equal(defaultSetting.statusCode, 200);
-assert.equal(json(defaultSetting).required, false);
-
-const enableMfa = await app.inject({
-  method: 'PATCH',
-  url: '/api/admin/settings/admin-mfa',
-  headers: initialHeaders,
-  payload: { required: true },
-});
-assert.equal(enableMfa.statusCode, 200, enableMfa.body);
-assert.equal(json(enableMfa).required, true);
-assert.equal(json(enableMfa).enrollmentRequired, true);
-
-const staleSession = await app.inject({
-  method: 'GET',
-  url: '/api/me',
-  headers: { cookie: initialHeaders.cookie },
-});
-assert.equal(staleSession.statusCode, 401, 'al activar MFA la sesión sin TOTP deja de valer');
-
-// Con el doble factor activado, el login exige enrolar TOTP.
-const loginForEnroll = await app.inject({
-  method: 'POST',
-  url: '/api/auth/login',
-  headers: { cookie: `localia_csrf=${baseCsrf}`, 'x-csrf-token': baseCsrf! },
-  payload: { username: 'admin', password: 'secreto-admin-mfa-123' },
-});
-assert.equal(loginForEnroll.statusCode, 200, loginForEnroll.body);
-assert.equal(json(loginForEnroll).mfaRequired, true);
-assert.equal(json(loginForEnroll).setupRequired, true);
-assert.equal(readCookie(loginForEnroll.headers['set-cookie'], 'localia_session'), null);
-const setupMfaToken = readCookie(loginForEnroll.headers['set-cookie'], 'localia_mfa');
+assert.equal(json(setup).mfaRequired, true);
+assert.equal(json(setup).setupRequired, true);
+assert.equal(
+  readCookie(setup.headers['set-cookie'], 'localia_session'),
+  null,
+  'un administrador sin TOTP no recibe sesión',
+);
+const setupMfaToken = readCookie(setup.headers['set-cookie'], 'localia_mfa');
 assert.ok(setupMfaToken);
 
 const setupMfaCookies = `localia_mfa=${setupMfaToken}; localia_csrf=${baseCsrf}`;
@@ -127,11 +78,12 @@ assert.equal(setupMfa.statusCode, 200, setupMfa.body);
 const adminSecret = json(setupMfa).secret as string;
 assert.match(json(setupMfa).otpauthUrl, /^otpauth:\/\/totp\//);
 
+const enrollCode = totpCode(adminSecret);
 const setupVerified = await app.inject({
   method: 'POST',
   url: '/api/auth/mfa/verify',
   headers: { cookie: setupMfaCookies, 'x-csrf-token': baseCsrf! },
-  payload: { code: totpCode(adminSecret) },
+  payload: { code: enrollCode },
 });
 assert.equal(setupVerified.statusCode, 200, setupVerified.body);
 assert.equal(json(setupVerified).user.mfaEnabled, true);
@@ -143,7 +95,22 @@ assert.ok(adminCsrf);
 const adminCookies = `localia_session=${adminSession}; localia_csrf=${adminCsrf}`;
 const adminHeaders = { cookie: adminCookies, 'x-csrf-token': adminCsrf! };
 
-test('el login de administrador exige verificar el código TOTP antes de emitir sesión', async () => {
+/** Simula que pasó la ventana TOTP para poder volver a iniciar sesión en pruebas. */
+function allowCurrentTotpCode(): void {
+  db.prepare('UPDATE users SET last_totp_step = NULL WHERE id = ?').run(adminId);
+}
+
+test('el doble factor de administradores está activado por defecto', async () => {
+  const setting = await app.inject({
+    method: 'GET',
+    url: '/api/admin/settings/admin-mfa',
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(setting.statusCode, 200, setting.body);
+  assert.equal(json(setting).required, true);
+});
+
+test('el login de administrador exige TOTP y rechaza reutilizar un código', async () => {
   const login = await app.inject({
     method: 'POST',
     url: '/api/auth/login',
@@ -172,11 +139,22 @@ test('el login de administrador exige verificar el código TOTP antes de emitir 
   assert.equal(bad.statusCode, 401, bad.body);
   assert.equal(readCookie(bad.headers['set-cookie'], 'localia_session'), null);
 
+  // El código del enrolamiento ya se consumió: reutilizarlo debe fallar.
+  const replay = await app.inject({
+    method: 'POST',
+    url: '/api/auth/mfa/verify',
+    headers: { cookie: mfaCookies, 'x-csrf-token': adminCsrf! },
+    payload: { code: enrollCode },
+  });
+  assert.equal(replay.statusCode, 401, replay.body);
+
+  // El siguiente paso de la ventana sí se acepta.
+  const nextStepCode = totpCode(adminSecret, Date.now() + 30_000);
   const good = await app.inject({
     method: 'POST',
     url: '/api/auth/mfa/verify',
     headers: { cookie: mfaCookies, 'x-csrf-token': adminCsrf! },
-    payload: { code: totpCode(adminSecret) },
+    payload: { code: nextStepCode },
   });
   assert.equal(good.statusCode, 200, good.body);
   assert.ok(readCookie(good.headers['set-cookie'], 'localia_session'));
@@ -469,6 +447,7 @@ test('desactivar el doble factor permite a los administradores entrar sin TOTP',
   assert.equal(enable.statusCode, 200, enable.body);
   assert.equal(json(enable).enrollmentRequired, false);
 
+  allowCurrentTotpCode();
   const relogin = await app.inject({
     method: 'POST',
     url: '/api/auth/login',

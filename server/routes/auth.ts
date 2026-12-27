@@ -110,7 +110,7 @@ function completeLogin(
   csrfCookie(reply);
   clearMfaCookie(reply);
   store.touchLogin(user.id);
-  store.clearLoginFailures(user.username);
+  store.clearLoginFailures(user.username, req.ip ?? '');
   store.audit({
     event: 'login_ok',
     actorUserId: user.id,
@@ -208,8 +208,8 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         detail: 'setup',
       });
 
-      // Con el doble factor activado el administrador debe enrolar TOTP antes
-      // de recibir la cookie de sesión; si está desactivado entra directo.
+      // El doble factor está activado por defecto: el primer administrador
+      // debe enrolar TOTP antes de recibir la cookie de sesión.
       if (store.getAdminMfaRequired()) return issueMfaChallenge(user, reply);
       return completeLogin(req, reply, user);
     },
@@ -227,9 +227,11 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         .parse(req.body ?? {});
 
       // Bloqueo tras LOGIN_MAX_FAILS fallos (3 por defecto) durante
-      // LOGIN_LOCK_MINUTES minutos. Se comprueba antes de pedir la contraseña
-      // y también para cuentas LDAP: el bloqueo es local, no del directorio.
-      const lockedMs = store.loginLockRemainingMs(body.username);
+      // LOGIN_LOCK_MINUTES minutos. La clave combina usuario e IP para que un
+      // tercero no pueda bloquear la cuenta de otro desde otra dirección. Se
+      // comprueba antes de pedir la contraseña y también para cuentas LDAP:
+      // el bloqueo es local, no del directorio.
+      const lockedMs = store.loginLockRemainingMs(body.username, req.ip ?? '');
       if (lockedMs > 0) {
         store.audit({
           event: 'login_blocked',
@@ -287,6 +289,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
           body.username,
           config.loginMaxFails,
           config.loginLockMinutes,
+          req.ip ?? '',
         );
         store.audit({
           event: 'login_fail',
@@ -309,9 +312,9 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         throw unauthorized('Usuario o contraseña incorrectos');
       }
 
-      store.clearLoginFailures(user.username);
+      store.clearLoginFailures(user.username, req.ip ?? '');
       if (store.loginKey(user.username) !== store.loginKey(body.username)) {
-        store.clearLoginFailures(body.username);
+        store.clearLoginFailures(body.username, req.ip ?? '');
       }
 
       if (user.role === 'admin' && store.getAdminMfaRequired()) {
@@ -396,7 +399,11 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
         throw unauthorized('Desafío MFA no válido. Vuelve a iniciar sesión.');
       }
 
-      const step = verifyTotpCode(secret, body.code);
+      // En verify se rechazan pasos ya usados; en enroll el secreto es nuevo,
+      // pero también se guarda el primer paso aceptado para impedir reutilizarlo
+      // en el siguiente inicio de sesión.
+      const lastStep = challenge.purpose === 'verify' ? store.getLastTotpStep(user.id) : null;
+      const step = verifyTotpCode(secret, body.code, Date.now(), lastStep);
       if (step === null) {
         const attempts = store.incrementMfaChallengeAttempts(challenge.id);
         store.audit({
@@ -418,7 +425,7 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
       }
 
       if (challenge.purpose === 'enroll') {
-        store.setTotpSecret(user.id, secret);
+        store.setTotpSecret(user.id, secret, step);
         store.audit({
           event: 'mfa_enabled',
           actorUserId: user.id,
@@ -429,6 +436,27 @@ export default async function authRoutes(app: FastifyInstance): Promise<void> {
           userAgent: req.headers['user-agent'] ?? null,
         });
       } else {
+        // Consumo atómico del paso: si otra petición simultánea ya lo usó, se
+        // trata como código incorrecto.
+        if (!store.consumeTotpStep(user.id, step)) {
+          const attempts = store.incrementMfaChallengeAttempts(challenge.id);
+          store.audit({
+            event: 'mfa_failed',
+            actorUserId: user.id,
+            actorUsername: user.username,
+            targetUserId: user.id,
+            targetUsername: user.username,
+            ip: req.ip,
+            userAgent: req.headers['user-agent'] ?? null,
+            detail: `código reutilizado (${attempts}/${MAX_MFA_ATTEMPTS})`,
+          });
+          if (attempts >= MAX_MFA_ATTEMPTS) {
+            store.deleteMfaChallenge(challenge.id);
+            clearMfaCookie(reply);
+            throw unauthorized('Demasiados intentos de verificación. Vuelve a iniciar sesión.');
+          }
+          throw unauthorized('Código de verificación incorrecto o ya utilizado');
+        }
         store.audit({
           event: 'mfa_verified',
           actorUserId: user.id,

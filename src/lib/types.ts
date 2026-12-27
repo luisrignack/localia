@@ -192,9 +192,14 @@ export interface UsageSummary {
   byModel: Array<UsageRow & { model: string }>;
 }
 
+export type ApiTokenScope = 'chat' | 'models';
+
 export interface ApiToken {
   id: string;
   name: string;
+  scopes: ApiTokenScope[];
   createdAt: string;
+  expiresAt: string;
   lastUsedAt: string | null;
+  lastUsedIp: string | null;
 }

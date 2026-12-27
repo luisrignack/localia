@@ -129,7 +129,7 @@ if [[ -d "$OUT" ]] && [[ -n "$(find "$OUT" -mindepth 1 -maxdepth 1 -print -quit 
 fi
 
 mkdir -p "$OUT/nginx" "$OUT/scripts" "$OUT/certs" "$OUT/native"
-chmod 700 "$OUT/certs"
+chmod 755 "$OUT/certs"
 
 # Sin reutilizar modelos hay que tener a la vez el volumen temporal de Ollama
 # (~19,3 GB) y el tar final (~19,3 GB), más imágenes y build. Con
@@ -333,7 +333,12 @@ chmod +x "$OUT/install.sh" "$OUT/scripts/generate-certs.sh" "$OUT/scripts/docker
   "$OUT/scripts/setup-encrypted-data.sh" "$OUT/scripts/backup-encrypted.sh" \
   "$OUT/scripts/restore-encrypted.sh"
 # Los datos y la configuración con secretos no deben quedar legibles para todos.
-chmod 600 "$OUT/localia.env" "$OUT/localia-data.tar" 2>/dev/null || true
+# El directorio de certificados debe seguir siendo recorrible por el usuario
+# `node` del contenedor (lee /certs/ldap-ca.crt): solo la clave TLS es privada.
+chmod 755 "$OUT/certs" 2>/dev/null || true
+chmod 644 "$OUT"/certs/*.crt 2>/dev/null || true
+chmod 600 "$OUT/.env" "$OUT/localia.env" "$OUT/localia-data.tar" \
+  "$OUT/certs/tls.key" 2>/dev/null || true
 
 cat > "$OUT/.env" <<EOF
 # Variables que lee docker compose en la VM.

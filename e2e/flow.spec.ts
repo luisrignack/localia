@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { totpCode } from '../server/mfa.ts';
 
 test('primer arranque, adjunto, chat y documento Word', async ({ page }) => {
   await page.goto('/');
@@ -10,6 +11,14 @@ test('primer arranque, adjunto, chat y documento Word', async ({ page }) => {
   await page.getByLabel(/^Contraseña/).fill('clave-admin-e2e-123');
   await page.getByLabel(/^Repetir contraseña/).fill('clave-admin-e2e-123');
   await page.getByRole('button', { name: 'Crear administrador' }).click();
+
+  // El doble factor es obligatorio por defecto: el alta abre el enrolamiento
+  // TOTP y no entrega sesión hasta verificar un código.
+  const totpSecret = page.locator('[aria-label="Secreto TOTP"]');
+  await expect(totpSecret).toBeVisible();
+  const secret = (await totpSecret.innerText()).trim();
+  await page.getByLabel('Código de verificación').fill(totpCode(secret));
+  await page.getByRole('button', { name: 'Verificar y entrar' }).click();
 
   // Chat con un adjunto de texto.
   const composer = page.getByLabel('Mensaje', { exact: true });
@@ -46,13 +55,12 @@ test('primer arranque, adjunto, chat y documento Word', async ({ page }) => {
     page.getByText(/Estilo de asistentes aplicado: Riel vertical de iconos/),
   ).toBeVisible();
   const mfaSwitch = page.getByRole('switch', { name: 'Exigir doble factor a administradores' });
-  await expect(mfaSwitch).toHaveAttribute('aria-checked', 'false');
-  await Promise.all([page.waitForNavigation(), mfaSwitch.click()]);
+  await expect(mfaSwitch).toHaveAttribute('aria-checked', 'true');
 
-  // Al activarlo, la sesión sin TOTP se invalida y el siguiente login exige enrolar.
-  await expect(page.getByLabel('Usuario', { exact: true })).toBeVisible();
-  await page.getByLabel('Usuario', { exact: true }).fill('admin.e2e');
-  await page.getByLabel('Contraseña', { exact: true }).fill('clave-admin-e2e-123');
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.locator('[aria-label="Secreto TOTP"]')).toBeVisible();
+  // El administrador puede desactivarlo y volver a activarlo; como ya tiene
+  // TOTP enrolado, no se le vuelve a pedir configuración.
+  await mfaSwitch.click();
+  await expect(mfaSwitch).toHaveAttribute('aria-checked', 'false');
+  await mfaSwitch.click();
+  await expect(mfaSwitch).toHaveAttribute('aria-checked', 'true');
 });

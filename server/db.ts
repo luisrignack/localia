@@ -45,6 +45,7 @@ db.exec(`
     last_login_at TEXT,
     totp_secret   TEXT,
     totp_enabled_at TEXT,
+    last_totp_step INTEGER,
     assistants_enabled INTEGER NOT NULL DEFAULT 0
   );
 
@@ -135,13 +136,17 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_attachments_msg ON attachments(message_id);
   CREATE INDEX IF NOT EXISTS idx_attachments_user ON attachments(user_id);
 
-  -- Intentos fallidos de inicio de sesión. La clave es el nombre de usuario
-  -- en minúsculas: al llegar a LOGIN_MAX_FAILS se fija locked_until.
+  -- Intentos fallidos de inicio de sesión. La clave combina el nombre de
+  -- usuario en minúsculas con la IP del cliente: al llegar a LOGIN_MAX_FAILS
+  -- se fija locked_until para esa pareja, sin permitir que un tercero bloquee
+  -- la cuenta desde otra dirección.
   CREATE TABLE IF NOT EXISTS login_attempts (
-    username     TEXT PRIMARY KEY,
+    username     TEXT NOT NULL,
+    ip           TEXT NOT NULL DEFAULT '',
     fails        INTEGER NOT NULL DEFAULT 0,
     locked_until TEXT,
-    updated_at   TEXT NOT NULL
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (username, ip)
   );
 
   -- Desafíos MFA de corta vida: se crean tras validar la contraseña y antes
@@ -382,6 +387,66 @@ const MIGRATIONS: Migration[] = [
     up: () => {
       if (!columnNames('users').includes('assistants_enabled')) {
         db.exec('ALTER TABLE users ADD COLUMN assistants_enabled INTEGER NOT NULL DEFAULT 0');
+      }
+    },
+  },
+  {
+    version: 10,
+    name: 'último paso TOTP aceptado por usuario',
+    up: () => {
+      // Evita reutilizar un mismo código TOTP dentro de su ventana de validez.
+      if (!columnNames('users').includes('last_totp_step')) {
+        db.exec('ALTER TABLE users ADD COLUMN last_totp_step INTEGER');
+      }
+    },
+  },
+  {
+    version: 11,
+    name: 'intentos de login por usuario e IP',
+    up: () => {
+      const columns = columnNames('login_attempts');
+      if (columns.length > 0 && !columns.includes('ip')) {
+        db.exec(`
+          CREATE TABLE login_attempts_new (
+            username     TEXT NOT NULL,
+            ip           TEXT NOT NULL DEFAULT '',
+            fails        INTEGER NOT NULL DEFAULT 0,
+            locked_until TEXT,
+            updated_at   TEXT NOT NULL,
+            PRIMARY KEY (username, ip)
+          );
+          INSERT INTO login_attempts_new (username, ip, fails, locked_until, updated_at)
+            SELECT username, '', fails, locked_until, updated_at FROM login_attempts;
+          DROP TABLE login_attempts;
+          ALTER TABLE login_attempts_new RENAME TO login_attempts;
+        `);
+      }
+    },
+  },
+  {
+    version: 12,
+    name: 'tokens API con expiración, alcances y auditoría de uso',
+    up: () => {
+      const columns = columnNames('api_tokens');
+      if (!columns.includes('expires_at')) {
+        db.exec('ALTER TABLE api_tokens ADD COLUMN expires_at TEXT');
+      }
+      if (!columns.includes('scopes')) {
+        db.exec("ALTER TABLE api_tokens ADD COLUMN scopes TEXT NOT NULL DEFAULT 'chat,models'");
+      }
+      if (!columns.includes('last_used_ip')) {
+        db.exec('ALTER TABLE api_tokens ADD COLUMN last_used_ip TEXT');
+      }
+      // Los tokens existentes reciben una caducidad razonable desde su
+      // creación en lugar de quedar vigentes para siempre.
+      const rows = db
+        .prepare('SELECT id, created_at FROM api_tokens WHERE expires_at IS NULL')
+        .all() as Array<{ id: string; created_at: string }>;
+      const update = db.prepare('UPDATE api_tokens SET expires_at = ? WHERE id = ?');
+      for (const row of rows) {
+        const createdMs = new Date(row.created_at).getTime();
+        const baseMs = Number.isFinite(createdMs) ? createdMs : Date.now();
+        update.run(new Date(baseMs + 90 * 86_400_000).toISOString(), row.id);
       }
     },
   },

@@ -461,9 +461,9 @@ export default function UsersDialog({ open, currentUser, onClose, onLayoutChange
               <Shield size={14} /> Doble factor (MFA) para administradores
             </h3>
             <p className="mb-3 text-[12.5px] text-muted">
-              Desactivado por defecto: los administradores entran solo con contraseña. Al activarlo,
-              deberán verificar un código TOTP (o enrolar su aplicación la próxima vez que inicien
-              sesión) para acceder al panel de administración.
+              Activado por defecto: los administradores deben verificar un código TOTP (o enrolar su
+              aplicación la próxima vez que inicien sesión) además de la contraseña. Al
+              desactivarlo, los administradores podrán entrar solo con contraseña.
             </p>
             <div className="flex flex-col gap-3 rounded-md border border-line bg-surface-2/50 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2.5">

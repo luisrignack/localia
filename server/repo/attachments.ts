@@ -1,4 +1,4 @@
-import { db, nowIso, uid } from '../db.ts';
+import { db, nowIso, tx, uid } from '../db.ts';
 import type { AttachmentKind, AttachmentRecord } from './types.ts';
 
 /* ------------------------------------------------------------------ */
@@ -47,6 +47,25 @@ export function addAttachment(input: {
     nowIso(),
   );
   return getAttachmentById(id)!;
+}
+
+/**
+ * Comprueba la cuota e inserta el adjunto dentro de una única transacción
+ * IMMEDIATE. La extracción del texto puede tardar y ejecutarse en paralelo con
+ * otras subidas; esta comprobación final evita que dos peticiones simultáneas
+ * superen el límite.
+ */
+export function addAttachmentWithinQuota(
+  input: Parameters<typeof addAttachment>[0],
+  quotaBytes: number,
+): { attachment: AttachmentRecord | null; usedBytes: number } {
+  return tx(() => {
+    const used = getUserStorageBytes(input.userId);
+    if (used + input.bytes > quotaBytes) {
+      return { attachment: null, usedBytes: used };
+    }
+    return { attachment: addAttachment(input), usedBytes: used + input.bytes };
+  });
 }
 
 /** Bytes totales de adjuntos que tiene subidos un usuario. */

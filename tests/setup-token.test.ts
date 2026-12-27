@@ -13,8 +13,11 @@ process.env.SETUP_TOKEN = 'token-de-instalacion-de-prueba';
 
 const { buildApp } = await import('../server/app.ts');
 const { db } = await import('../server/db.ts');
+const store = await import('../server/store.ts');
 
 const app = await buildApp();
+// Esta prueba verifica el alta con token, no el flujo MFA.
+store.setAdminMfaRequired(false);
 
 after(async () => {
   await app.close();

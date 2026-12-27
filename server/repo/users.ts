@@ -136,16 +136,16 @@ export function setUserAssistants(id: string, enabled: boolean): PublicUser | nu
   return getUserById(id);
 }
 
-export function setTotpSecret(id: string, secret: string): void {
-  db.prepare('UPDATE users SET totp_secret = ?, totp_enabled_at = ? WHERE id = ?').run(
-    secret,
-    nowIso(),
-    id,
-  );
+export function setTotpSecret(id: string, secret: string, lastStep: number | null = null): void {
+  db.prepare(
+    'UPDATE users SET totp_secret = ?, totp_enabled_at = ?, last_totp_step = ? WHERE id = ?',
+  ).run(secret, nowIso(), lastStep, id);
 }
 
 export function clearTotpSecret(id: string): void {
-  db.prepare('UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL WHERE id = ?').run(id);
+  db.prepare(
+    'UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, last_totp_step = NULL WHERE id = ?',
+  ).run(id);
   deleteUserSessions(id);
 }
 
@@ -153,4 +153,27 @@ export function getTotpSecretById(id: string): string | null {
   const row = db.prepare('SELECT totp_secret FROM users WHERE id = ?').get(id) as
     { totp_secret: string | null } | undefined;
   return row?.totp_secret ?? null;
+}
+
+export function getLastTotpStep(id: string): number | null {
+  const row = db.prepare('SELECT last_totp_step FROM users WHERE id = ?').get(id) as
+    { last_totp_step: number | null } | undefined;
+  return row?.last_totp_step ?? null;
+}
+
+/**
+ * Consume un paso TOTP de forma atómica. Devuelve false si otro intento ya lo
+ * usó (o si es anterior o igual al último aceptado), evitando reutilizar el
+ * mismo código dentro de su ventana de validez.
+ */
+export function consumeTotpStep(id: string, step: number): boolean {
+  const info = db
+    .prepare(
+      `UPDATE users
+          SET last_totp_step = ?
+        WHERE id = ?
+          AND (last_totp_step IS NULL OR last_totp_step < ?)`,
+    )
+    .run(step, id, step);
+  return Number(info.changes) > 0;
 }

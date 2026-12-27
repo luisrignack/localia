@@ -143,6 +143,7 @@ export type AuditEvent =
   | 'assistant_layout_changed'
   | 'admin_mfa_changed'
   | 'api_token_created'
+  | 'api_token_rotated'
   | 'api_token_deleted'
   | 'assistant_created'
   | 'assistant_updated'
@@ -172,9 +173,26 @@ export interface MfaChallenge {
   expiresAt: string;
 }
 
+export type ApiTokenScope = 'chat' | 'models';
+
+export const API_TOKEN_SCOPES: readonly ApiTokenScope[] = ['chat', 'models'];
+
 export interface ApiToken {
   id: string;
   name: string;
+  scopes: ApiTokenScope[];
   createdAt: string;
+  expiresAt: string;
   lastUsedAt: string | null;
+  lastUsedIp: string | null;
 }
+
+export type ApiTokenLookup =
+  | {
+      ok: true;
+      tokenId: string;
+      user: PublicUser;
+      scopes: ApiTokenScope[];
+      expiresAt: string;
+    }
+  | { ok: false; reason: 'invalid' | 'expired' };

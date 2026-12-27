@@ -141,6 +141,32 @@ export function sniffAttachmentKind(filename: string, buffer: Buffer): Attachmen
   // Texto plano: rechaza binarios con muchos bytes NUL o de control.
   if (isZip || (buffer.length >= 4 && buffer.subarray(0, 4).toString('latin1') === '%PDF'))
     return null;
+
+  // UTF-16 con BOM contiene bytes NUL legítimos (por ejemplo en ASCII);
+  // se valida el texto ya decodificado en lugar de los bytes en bruto.
+  const hasUtf16Bom =
+    buffer.length >= 2 &&
+    ((buffer[0] === 0xff && buffer[1] === 0xfe) || (buffer[0] === 0xfe && buffer[1] === 0xff));
+  if (hasUtf16Bom) {
+    if (buffer.length % 2 !== 0) return null;
+    try {
+      const decoded = decodeText(buffer);
+      let suspicious = 0;
+      const sample = decoded.slice(0, 2048);
+      for (const char of sample) {
+        const code = char.codePointAt(0) ?? 0;
+        if (code === 0 || code < 0x09 || (code > 0x0d && code < 0x20) || code === 0x7f) {
+          suspicious += 1;
+        }
+      }
+      if (sample.length > 0 && suspicious > sample.length * 0.05) return null;
+      if (!sample.length) return null;
+      return 'txt';
+    } catch {
+      return null;
+    }
+  }
+
   const sample = buffer.subarray(0, Math.min(buffer.length, 4096));
   let suspicious = 0;
   for (const byte of sample) {

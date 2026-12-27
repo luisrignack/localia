@@ -23,9 +23,11 @@ pentest externo.
 
 1. Despliega la versión a validar con `deploy/offline/` o Docker Compose en
    staging y usa una URL de staging (por ejemplo `https://staging.local`).
-2. Crea un administrador (enrola su TOTP) y un **usuario común** dedicado a las
-   pruebas de carga, por ejemplo `carga` / contraseña temporal. No uses una
-   cuenta administradora para la carga: si el doble factor está activado en Usuarios, su login exigirá MFA.
+2. Crea un administrador (el doble factor TOTP está activado por defecto, así
+   que deberá enrolarlo) y un **usuario común** dedicado a las pruebas de carga,
+   por ejemplo `carga` / contraseña temporal. No uses una cuenta administradora
+   para la carga: su login exige MFA salvo que se desactive expresamente en
+   **Usuarios**.
 3. Para medir capacidad de subida con más de 20 peticiones por minuto, sube
    temporalmente en el `localia.env` de staging:
 
@@ -99,8 +101,10 @@ Un **pentest** manual (interno o contratado) debe cubrir al menos:
   desafío, expiración y restablecimiento por otro administrador;
 - caducidad absoluta de sesión y cierre por inactividad;
 - CSRF, `Origin`, cabeceras, CSP y cookies;
-- subida de adjuntos: tipo/contenido, tamaño, cuota, rate limit, zip/PDF bomb
-  y extracción en worker;
+- subida de adjuntos: tipo/contenido, tamaño, cuota atómica bajo concurrencia,
+  rate limit, zip/PDF bomb y extracción en worker;
+- tokens de API: caducidad, alcances (`chat`/`models`), rotación, revocación y
+  registro del último uso/IP;
 - enlaces públicos: revocación, expiración, permisos de imágenes;
 - separación por usuario (IDOR) y rutas de administración;
 - despliegue: TLS, certificados, secretos y permisos de archivos.

@@ -106,6 +106,31 @@ test('un DOCX corrupto se rechaza con un mensaje legible', async () => {
   );
 });
 
+test('detecta texto UTF-16 con BOM en ambos órdenes de bytes', async () => {
+  const text = 'Hola UTF-16 con eñe, acentos y €';
+  const le = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]);
+  const decodedLe = await extractAttachmentText('utf16le.txt', le);
+  assert.equal(decodedLe.kind, 'txt');
+  assert.equal(decodedLe.text, text);
+
+  const leBytes = Buffer.from(text, 'utf16le');
+  const beBytes = Buffer.alloc(leBytes.length);
+  for (let i = 0; i < leBytes.length; i += 2) {
+    beBytes[i] = leBytes[i + 1];
+    beBytes[i + 1] = leBytes[i];
+  }
+  const be = Buffer.concat([Buffer.from([0xfe, 0xff]), beBytes]);
+  const decodedBe = await extractAttachmentText('utf16be.txt', be);
+  assert.equal(decodedBe.kind, 'txt');
+  assert.equal(decodedBe.text, text);
+
+  // Un binario con bytes NUL sin BOM sigue rechazándose como texto.
+  await assert.rejects(
+    () => extractAttachmentText('binario.txt', Buffer.from([0x00, 0x00, 0x41, 0x00])),
+    /no coincide/i,
+  );
+});
+
 test('un DOCX sin la parte principal o con rutas traversal se rechaza', async () => {
   const missingMain = new JSZip();
   missingMain.file('[Content_Types].xml', '<Types/>');

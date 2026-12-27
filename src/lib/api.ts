@@ -1,5 +1,6 @@
 import type {
   ApiToken,
+  ApiTokenScope,
   Assistant,
   AssistantLayout,
   AttachmentMeta,
@@ -337,10 +338,16 @@ export const api = {
 
   listApiTokens: () => request<{ tokens: ApiToken[] }>('/api/me/api-tokens'),
 
-  createApiToken: (name: string) =>
+  createApiToken: (input: { name: string; scopes?: ApiTokenScope[]; expiresInDays?: number }) =>
     request<{ token: string; apiToken: ApiToken }>('/api/me/api-tokens', {
       method: 'POST',
-      body: { name },
+      body: input,
+    }),
+
+  rotateApiToken: (id: string, expiresInDays?: number) =>
+    request<{ token: string; apiToken: ApiToken }>(`/api/me/api-tokens/${id}/rotate`, {
+      method: 'POST',
+      body: { expiresInDays },
     }),
 
   deleteApiToken: (id: string) => request<void>(`/api/me/api-tokens/${id}`, { method: 'DELETE' }),

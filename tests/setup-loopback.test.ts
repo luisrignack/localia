@@ -13,8 +13,11 @@ delete process.env.SETUP_TOKEN;
 
 const { buildApp } = await import('../server/app.ts');
 const { db } = await import('../server/db.ts');
+const store = await import('../server/store.ts');
 
 const app = await buildApp();
+// Esta prueba verifica el alta desde localhost, no el flujo MFA.
+store.setAdminMfaRequired(false);
 
 after(async () => {
   await app.close();

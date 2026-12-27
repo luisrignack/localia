@@ -17,6 +17,8 @@ const { db } = await import('../server/db.ts');
 const { buildDocx } = await import('../server/documents/docx.ts');
 
 const app = await buildApp();
+// Flujo MFA cubierto en mfa.test.ts.
+(await import('../server/store.ts')).setAdminMfaRequired(false);
 
 after(async () => {
   await app.close();

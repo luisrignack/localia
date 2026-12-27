@@ -15,8 +15,11 @@ process.env.DEFAULT_USER_MODEL = 'gemma4:e2b-it-qat';
 
 const { buildApp } = await import('../server/app.ts');
 const { db } = await import('../server/db.ts');
+const store = await import('../server/store.ts');
 
 const app = await buildApp();
+// Flujo MFA cubierto en mfa.test.ts.
+store.setAdminMfaRequired(false);
 
 after(async () => {
   await app.close();

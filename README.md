@@ -11,12 +11,12 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 - **Asistentes reutilizables**: configuraciones de conversación guardadas (prompt, modelo, temperatura y contexto). Incluye los asistentes globales **Experto en Kubernetes**, **Docker**, **Linux**, **Python**, **Ansible**, **PHP** y **PostgreSQL**, cada uno con su icono y color inspirado en la tecnología; los administradores pueden publicar más asistentes globales. En las cuentas comunes los asistentes están **desactivados por defecto**: un administrador debe activarlos o desactivarlos por usuario desde **Usuarios y configuración**; mientras estén desactivados no se muestran ni se pueden usar por API. Los administradores siempre los tienen disponibles. Los asistentes nunca comparten conversaciones ni archivos, y respetan el modelo y el contexto máximos del rol. El administrador elige el estilo global de presentación (bandeja lateral, riel de iconos, bienvenida con tarjetas, dock, paleta con `Ctrl/⌘+K`, panel derecho o cinta sobre el compositor) desde **Usuarios y configuración**.
 - **Código resaltado** con Shiki (temas claro/oscuro), copia al portapapeles y lenguajes detectados automáticamente.
 - **Multiusuario** con roles `admin`/`user`. Las cuentas las crea un administrador; no hay registro abierto.
-- **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos con caducidad deslizante, inactividad (8 h) y **límite absoluto** (30 días), cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos y rate limiting general. El **doble factor (MFA TOTP)** para administradores está desactivado por defecto y puede activarse o desactivarse desde **Usuarios y configuración**; las cuentas desactivadas reciben el mismo error genérico que unas credenciales incorrectas.
+- **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos con caducidad deslizante, inactividad (8 h) y **límite absoluto** (30 días), cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos por usuario e IP y rate limiting general. El **doble factor (MFA TOTP)** para administradores está **activado por defecto** y puede desactivarse o reactivarse desde **Usuarios y configuración**; los códigos TOTP no se pueden reutilizar dentro de su ventana. Las cuentas desactivadas reciben el mismo error genérico que unas credenciales incorrectas.
 - **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, `gemma4*` y `minico-m2*`). Solo el administrador cambia de modelo; los usuarios comunes usan siempre el fijado por él. Antes de cargar un modelo nuevo se espera a que terminen las generaciones en curso del anterior y se verifica su descarga de memoria. La interfaz muestra una barra indeterminada con las fases **Liberando → Cargando → Generando**.
 - **Edición de mensajes**: desde el lápiz de cualquier mensaje propio se corrige el texto, se descartan los turnos posteriores y se regenera la respuesta.
 - **Citas de adjuntos**: cuando el modelo usa un archivo adjunto lo cita como `[Fuente: nombre]` y la respuesta muestra chips con las fuentes citadas.
 - **Panel de consumo** (administradores): respuestas, tokens de entrada/salida, tiempo total y desglose por usuario y modelo.
-- **API compatible con OpenAI**: tokens personales desde **Cuenta**, `Authorization: Bearer …`, `/v1/models` y `/v1/chat/completions` con streaming SSE.
+- **API compatible con OpenAI**: tokens personales desde **Cuenta** con caducidad (90 días por defecto, máximo 365), alcances `chat` y `models`, rotación y revocación; `Authorization: Bearer …`, `/v1/models` y `/v1/chat/completions` con streaming SSE.
 - **Exportación** de conversaciones a Markdown o JSON.
 - **Gestión desde el historial**: menú de tres puntos en cada conversación para renombrarla, fijarla arriba, compartirla o eliminarla.
 - **Enlaces públicos de solo lectura**: cada conversación puede compartirse con un enlace revocable e incluye las imágenes adjuntas. «Compartir por correo» abre el cliente de correo con asunto y mensaje listos para enviar, e incluye el enlace como hipervínculo HTML en Thunderbird.
@@ -106,13 +106,13 @@ En resumen: se construyen las imágenes y se descargan los modelos en una máqui
 | `MAX_USER_CONTEXT` | `32768` | Ventana de contexto máxima que puede elegir un usuario común. |
 | `COOKIE_SECURE` | `0` | `1` cuando se sirve por HTTPS. |
 | `SETUP_TOKEN` | vacío | Si se define, `POST /api/setup` exige la cabecera `X-Setup-Token`. Sin él, el alta inicial solo se acepta desde localhost. |
-| `ENCRYPTED_VOLUME` | `0` | Ponlo en `1` cuando `DATA_DIR` esté en un volumen cifrado (LUKS/dm-crypt). En producción el arranque avisa si falta. |
+| `ENCRYPTED_VOLUME` | `0` | Ponlo en `1` cuando `DATA_DIR` esté en un volumen cifrado (LUKS/dm-crypt). En producción el arranque avisa si falta; la base contiene secretos TOTP y tokens de API. |
 | `SESSION_DAYS` | `30` | Vida deslizante de la sesión en días. |
 | `SESSION_ABSOLUTE_DAYS` | `30` | Límite absoluto desde la creación de la sesión, aunque haya actividad. |
 | `SESSION_IDLE_HOURS` | `8` | Cierra la sesión tras este tiempo sin actividad. |
 | `MFA_CHALLENGE_MINUTES` | `5` | Minutos de validez del desafío TOTP tras validar la contraseña de un administrador. |
-| `LOGIN_MAX_FAILS` | `3` | Fallos de contraseña antes de bloquear una cuenta. |
-| `LOGIN_LOCK_MINUTES` | `15` | Minutos que dura el bloqueo automático. |
+| `LOGIN_MAX_FAILS` | `3` | Fallos de contraseña antes de bloquear la pareja usuario + IP. |
+| `LOGIN_LOCK_MINUTES` | `15` | Minutos que dura el bloqueo automático para esa pareja usuario + IP. |
 | `SHARE_DAYS` | `30` | Días de validez de un enlace público. |
 | `TRUST_PROXY` | `0` | `1` si hay un proxy inverso de confianza. |
 | `MAX_BODY_BYTES` | `2097152` | Tamaño máximo del cuerpo de una petición JSON. |
@@ -206,7 +206,9 @@ directorio no esté accesible; en ese caso los usuarios LDAP reciben un error
 - Las contraseñas se derivan con **scrypt** (N=16384, r=8, p=1) y sal aleatoria; nunca se guardan en claro.
 - El token de sesión es aleatorio de 256 bits; en la base de datos solo se almacena su SHA-256.
 - Las sesiones caducan por **inactividad** (`SESSION_IDLE_HOURS`, 8 h), por caducidad deslizante (`SESSION_DAYS`) y por un **límite absoluto** (`SESSION_ABSOLUTE_DAYS`, 30 días) que la renovación no puede superar. Cambiar contraseña, rol, desactivar la cuenta o restablecer MFA invalida las sesiones afectadas.
-- El **doble factor (TOTP)** para administradores es una opción de **Usuarios y configuración**, desactivada por defecto. Mientras está desactivado, los administradores inician sesión solo con contraseña. Al activarlo, los administradores deben verificar un código **TOTP** (6 dígitos, SHA-1, periodo 30 s, ventana ±1) tras la contraseña; quien aún no lo tenga enrolado deberá configurar su aplicación en el siguiente inicio de sesión antes de recibir la cookie de sesión. Al desactivarlo, la verificación TOTP deja de exigirse aunque la cuenta conserve su secreto. Otro administrador puede restablecer el MFA desde **Usuarios**.
+- El **doble factor (TOTP)** para administradores está **activado por defecto** y es una opción de **Usuarios y configuración**. Los administradores deben verificar un código **TOTP** (6 dígitos, SHA-1, periodo 30 s, ventana ±1) tras la contraseña; quien aún no lo tenga enrolado deberá configurar su aplicación en el siguiente inicio de sesión antes de recibir la cookie de sesión. Cada paso TOTP aceptado se guarda en la base y no puede reutilizarse en otro inicio de sesión. Solo si un administrador lo desactiva explícitamente los administradores podrán entrar solo con contraseña; la cuenta conserva su secreto por si se vuelve a activar. Otro administrador puede restablecer el MFA desde **Usuarios**, lo que también borra el último paso consumido.
+- El bloqueo por fallos de login se aplica a la pareja **usuario + IP** (`LOGIN_MAX_FAILS` fallos durante `LOGIN_LOCK_MINUTES`), de modo que un tercero no puede dejar bloqueada la cuenta de otra persona desde otra dirección. El administrador puede desbloquear todas las IPs de una cuenta desde **Usuarios**.
+- Los secretos TOTP se guardan en `localia.db`; por eso el volumen de datos debe estar cifrado en reposo (ver la sección siguiente).
 - Las cuentas desactivadas responden `401 Usuario o contraseña incorrectos`, el mismo mensaje que unas credenciales inválidas; el motivo real (`cuenta desactivada`) solo queda en el registro de auditoría.
 - El token CSRF se envía en una cookie legible y debe repetirse en la cabecera `X-CSRF-Token` en cada petición que muta estado.
 - Si el navegador envía `Origin`, debe coincidir con el `Host` de la petición.
@@ -221,7 +223,7 @@ Todo vive en `DATA_DIR/localia.db` (más `-wal` y `-shm` mientras el proceso est
 
 ### Cifrado en reposo y copias cifradas
 
-**Requisito de producción:** los datos en reposo (`localia.db`, `-wal`/`-shm`, adjuntos y documentos generados) deben estar cifrados. El SQLite integrado no activa SQLCipher, así que cifra el volumen/sistema de archivos donde vive `DATA_DIR` con LUKS2/dm-crypt (el kit offline incluye `deploy/offline/scripts/setup-encrypted-data.sh`) o usa una variante de SQLite con SQLCipher; después define `ENCRYPTED_VOLUME=1`. Sin esa variable el arranque en producción emite una advertencia. Las copias de seguridad se cifran siempre con **AES-256-GCM** mediante `server/backup.ts`:
+**Requisito de producción:** los datos en reposo (`localia.db`, `-wal`/`-shm`, adjuntos y documentos generados) deben estar cifrados; la base incluye secretos TOTP de administradores, hashes de tokens de API y el historial de conversaciones. El SQLite integrado no activa SQLCipher, así que cifra el volumen/sistema de archivos donde vive `DATA_DIR` con LUKS2/dm-crypt (el kit offline incluye `deploy/offline/scripts/setup-encrypted-data.sh`) o usa una variante de SQLite con SQLCipher; después define `ENCRYPTED_VOLUME=1`. Sin esa variable el arranque en producción emite una advertencia. Las copias de seguridad se cifran siempre con **AES-256-GCM** mediante `server/backup.ts`:
 
 ```bash
 # Genera una clave de 32 bytes (permisos 600). Guárdala fuera de esta máquina.
@@ -281,7 +283,7 @@ npm run build
 npm run test:e2e   # Playwright; usa Chrome del sistema si existe o instala Chromium
 ```
 
-Las pruebas cubren el flujo completo (alta de administrador con enrolamiento TOTP, login MFA, sesión y límite absoluto, CSRF, permisos por usuario, historial, exportación, descarga de documentos, límites de login, mensaje genérico de cuentas desactivadas, backups cifrados, extracción en worker, edición de mensajes, API OpenAI y panel de consumo) y funciones unitarias de contraseñas, recorte de contexto, detección de documentos y generación real de `.docx`/`.pptx`. Usan un directorio temporal y no necesitan Ollama. La prueba E2E (`e2e/flow.spec.ts`) levanta un Ollama simulado y recorre alta, MFA, adjunto, chat y descarga de Word.
+Las pruebas cubren el flujo completo (alta de administrador con enrolamiento TOTP obligatorio, anti-reutilización de códigos, login MFA, sesión y límite absoluto, CSRF, permisos por usuario, historial, exportación, descarga de documentos, bloqueo por usuario e IP, mensaje genérico de cuentas desactivadas, backups cifrados, extracción en worker con UTF-16 y OOXML validado, cuota atómica bajo subidas simultáneas, edición de mensajes, tokens API con alcances/caducidad/rotación, fallos parciales de la API OpenAI y panel de consumo) y funciones unitarias de contraseñas, recorte de contexto, detección de documentos y generación real de `.docx`/`.pptx`. Usan un directorio temporal y no necesitan Ollama. La prueba E2E (`e2e/flow.spec.ts`) levanta un Ollama simulado y recorre alta con TOTP, adjunto, chat, descarga de Word y ajuste del doble factor.
 
 ### Pruebas DAST y carga sobre staging
 
@@ -339,7 +341,8 @@ Todas las rutas exigen sesión salvo `GET /api/status`, `GET /api/health`, `POST
 | `DELETE` | `/api/admin/users/:id` | Elimina una cuenta (admin). |
 | `PATCH` | `/api/admin/users/:id/assistants` | Activa o desactiva los asistentes de un usuario común (admin). |
 | `GET` | `/api/admin/usage` | Consumo agregado de tokens y respuestas por usuario y modelo (admin). |
-| `GET/POST` | `/api/me/api-tokens` | Lista y crea tokens personales para la API compatible con OpenAI. |
+| `GET/POST` | `/api/me/api-tokens` | Lista y crea tokens personales (`name`, `scopes`, `expiresInDays`) para la API compatible con OpenAI. |
+| `POST` | `/api/me/api-tokens/:id/rotate` | Rota el secreto de un token con nueva caducidad; el anterior deja de funcionar. |
 | `DELETE` | `/api/me/api-tokens/:id` | Revoca un token personal. |
 
 ### API compatible con OpenAI
@@ -353,7 +356,9 @@ curl -H "Authorization: Bearer localia_…" -H "Content-Type: application/json" 
   http://localhost:3000/v1/chat/completions
 ```
 
-Las peticiones quedan asociadas al usuario del token, guardan la conversación y cuentan en el panel de consumo. Los usuarios comunes solo pueden usar el modelo fijado por el administrador; los administradores necesitan MFA activado.
+Los tokens caducan a los 90 días por defecto (`expiresInDays` entre 1 y 365), tienen alcances separados (`models` para `/v1/models`, `chat` para `/v1/chat/completions`) y se pueden rotar o revocar desde **Cuenta**. El listado muestra la fecha de caducidad, el último uso y la IP de ese uso; las altas, rotaciones y revocaciones quedan en auditoría. Un token caducado responde `401 api_key_expired`, uno sin el alcance necesario `403 insufficient_scope`.
+
+Las peticiones quedan asociadas al usuario del token, guardan la conversación y cuentan en el panel de consumo. Los usuarios comunes solo pueden usar el modelo fijado por el administrador; los administradores necesitan MFA activado. Si Ollama falla tras generar texto, se guarda la respuesta parcial como detenida; si falla antes de generar nada, no se deja una conversación huérfana.
 
 Eventos SSE: `meta`, `thinking`, `token`, `done` y `error`. El evento `done` incluye `document` con los metadatos del archivo generado y `documentError` si la conversión falló.
 

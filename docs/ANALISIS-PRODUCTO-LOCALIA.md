@@ -15,7 +15,7 @@ Una aplicación web multiusuario que permite usar modelos locales de Ollama con 
 
 | Área | Funciones que ya tiene |
 | --- | --- |
-| **Identidad y acceso** | Cuentas locales y LDAP, creación de usuarios solo por administrador, roles `admin`/`user`, doble factor TOTP opcional para administradores (desactivado por defecto, configurable en Usuarios), bloqueo por intentos, sesiones con caducidad deslizante, inactividad y límite absoluto, CSRF, `Origin`, auditoría. |
+| **Identidad y acceso** | Cuentas locales y LDAP, creación de usuarios solo por administrador, roles `admin`/`user`, doble factor TOTP obligatorio para administradores por defecto (desactivable en Usuarios), protección anti-reutilización de códigos, bloqueo por intentos por usuario + IP, sesiones con caducidad deslizante, inactividad y límite absoluto, CSRF, `Origin`, auditoría. |
 | **Chat** | Streaming SSE token a token, detener, regenerar, razonamiento colapsable, Markdown, resaltado de código con Shiki, copia de código, estadísticas de generación, modelo, temperatura, contexto y prompt de sistema por conversación. |
 | **Modelos** | Integración con Ollama, lista filtrada por `MODEL_PATTERN`, modelo por defecto fijado por el administrador, usuarios comunes limitados a ese modelo, contexto máximo por rol, descarga del modelo anterior al cambiar, detección de capacidades como visión. |
 | **Archivos** | Hasta 5 adjuntos por mensaje, `.docx`, `.xlsx`, `.pdf`, texto e imágenes; extracción en worker con límites de tiempo y memoria; cuota por usuario, rate limit, validación por firma real y defensa contra instrucciones maliciosas dentro de archivos. |

@@ -106,6 +106,10 @@ if [[ ! -f localia.env ]]; then
 fi
 chmod 600 localia.env certs/tls.key 2>/dev/null || true
 chmod 600 localia-data.tar 2>/dev/null || true
+# El contenedor de la app corre como `node` y debe atravesar /certs para leer
+# la CA del LDAP; la clave TLS queda privada con 600.
+chmod 755 certs 2>/dev/null || true
+chmod 644 certs/*.crt 2>/dev/null || true
 
 # Valores que docker compose pasa a la plantilla de Nginx. Se reescriben en
 # cada instalación para que el redirect y el server_name sigan al bundle.conf.
@@ -190,7 +194,8 @@ HEALTH_URL="$HTTPS_URL/api/health"
 READY=0
 if command -v curl >/dev/null; then
   for _ in $(seq 1 60); do
-    if curl -fsSk --resolve "$DOMAIN:$HTTPS_PORT:127.0.0.1" "$HEALTH_URL" >/dev/null 2>&1; then
+    if curl -fsS --cacert "$BUNDLE/certs/ca.crt" \
+        --resolve "$DOMAIN:$HTTPS_PORT:127.0.0.1" "$HEALTH_URL" >/dev/null 2>&1; then
       READY=1
       break
     fi

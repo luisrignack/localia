@@ -537,20 +537,22 @@ docker compose logs --tail=100 localia nginx ollama
 Los puertos publicados se toman de `HTTP_PORT` y `HTTPS_PORT` en el `.env` del
 paquete (los escribe `prepare-bundle.sh`). Compruébalos con `docker compose ps`.
 
-Prueba de salud (con `-k` porque el cliente aún no confía en la CA):
+Prueba de salud validando el certificado con la CA del paquete:
 
 ```bash
-curl -k https://ia.etecsa.cu/api/health
+curl --cacert certs/ca.crt https://ia.etecsa.cu/api/health
 # {"ok":true}
 ```
 
 `/api/health` y `/api/status` sin sesión devuelven solo `{ "ok": true }` para no
 exponer versión ni estado de Ollama. La versión se consulta con sesión iniciada.
 
-Si el DNS interno todavía no resuelve desde la VM:
+Si el DNS interno todavía no resuelve desde la VM (sustituye `443` por
+`HTTPS_PORT` si usaste otro puerto):
 
 ```bash
-curl -k --resolve ia.etecsa.cu:443:127.0.0.1 https://ia.etecsa.cu/api/health
+curl --cacert certs/ca.crt --resolve ia.etecsa.cu:443:127.0.0.1 \
+  https://ia.etecsa.cu/api/health
 ```
 
 Comprueba que Ollama ve los modelos:
@@ -633,12 +635,17 @@ Nginx de la VM.
 
 - [ ] `https://ia.etecsa.cu` abre sin aviso de certificado.
 - [ ] Login con un usuario existente (los datos migrados conservan usuarios y
-      contraseñas). Los usuarios comunes entran directo; un administrador
+      contraseñas). Los usuarios comunes entran directo; el doble factor de
+      administradores está activado por defecto, así que un administrador
       existente deberá verificar o enrolar su TOTP (las sesiones previas se
       invalidaron al migrar).
 - [ ] Un administrador nuevo muestra el secreto TOTP una sola vez y exige el
-      código de 6 dígitos antes de dar sesión; otro administrador puede
-      restablecer su MFA desde **Usuarios**.
+      código de 6 dígitos antes de dar sesión; reutilizar el mismo código en
+      otro inicio de sesión se rechaza; otro administrador puede restablecer su
+      MFA desde **Usuarios**.
+- [ ] En **Cuenta**, crear un token de API con caducidad y alcances, usarlo en
+      `/v1/models` o `/v1/chat/completions`, rotarlo y comprobar que el token
+      anterior deja de funcionar.
 - [ ] Una cuenta desactivada responde «Usuario o contraseña incorrectos»
       (mismo mensaje que una contraseña errónea).
 - [ ] Enviar un mensaje y ver el streaming token a token.
@@ -775,11 +782,12 @@ Ajusta 80/443 a los puertos elegidos si usaste `--http-port`/`--https-port`.
 
 Por defecto los datos viven en el volumen Docker `localia-data`, que no cifra
 el disco por sí mismo. **En producción el cifrado en reposo es obligatorio**:
-oculta un volumen LUKS2/dm-dcrypt o SQLCipher y define `ENCRYPTED_VOLUME=1` en
-el `.env`; sin esa variable la aplicación avisa al arrancar. El procedimiento
-recomendado crea en la VM un volumen LUKS2 y usa un bind mount en lugar del
-volumen Docker (SQLite sigue siendo el mismo; lo protege el sistema de
-archivos cifrado).
+`localia.db` contiene las conversaciones, los hashes de tokens de API y los
+secretos TOTP de administradores. Cifra el volumen con LUKS2/dm-crypt o
+SQLCipher y define `ENCRYPTED_VOLUME=1` en el `.env`; sin esa variable la
+aplicación avisa al arrancar. El procedimiento recomendado crea en la VM un
+volumen LUKS2 y usa un bind mount en lugar del volumen Docker (SQLite sigue
+siendo el mismo; lo protege el sistema de archivos cifrado).
 
 **Opción A: instalación nueva con datos cifrados.**
 

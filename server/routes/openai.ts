@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { config } from '../config.ts';
 import { tokenHash } from '../auth.ts';
 import * as store from '../store.ts';
+import type { ApiTokenScope } from '../repo/types.ts';
 import { chatStream, isAllowedModel, listModels, thinkingOption } from '../ollama.ts';
 import { checkUserRateLimit } from '../limits.ts';
 import {
@@ -70,40 +71,55 @@ const chatSchema = z.object({
 export default async function openaiRoutes(app: FastifyInstance): Promise<void> {
   // Autenticación por Bearer token personal; no usa cookies ni CSRF porque no
   // está bajo /api/ y está pensada para integraciones servidor a servidor.
-  const requireApiToken = async (req: FastifyRequest, reply: FastifyReply) => {
-    const token = bearerToken(req);
-    if (!token) {
-      await openaiError(
-        reply,
-        401,
-        'Falta la cabecera Authorization: Bearer <token>',
-        'missing_api_key',
-      );
-      return;
-    }
-    const found = store.findApiTokenUser(tokenHash(token));
-    if (!found) {
-      await openaiError(reply, 401, 'Token de API inválido', 'invalid_api_key');
-      return;
-    }
-    if (found.user.role === 'admin' && !found.user.mfaEnabled && store.getAdminMfaRequired()) {
-      await openaiError(
-        reply,
-        403,
-        'Los administradores deben tener MFA activado para usar la API',
-        'mfa_required',
-      );
-      return;
-    }
-    store.touchApiToken(found.tokenId);
-    req.auth = {
-      user: found.user,
-      sessionId: `api:${found.tokenId}`,
-      renewedUntil: null,
+  const requireApiToken = (requiredScope: ApiTokenScope) => {
+    return async (req: FastifyRequest, reply: FastifyReply) => {
+      const token = bearerToken(req);
+      if (!token) {
+        await openaiError(
+          reply,
+          401,
+          'Falta la cabecera Authorization: Bearer <token>',
+          'missing_api_key',
+        );
+        return;
+      }
+      const found = store.findApiTokenUser(tokenHash(token));
+      if (!found.ok) {
+        if (found.reason === 'expired') {
+          await openaiError(reply, 401, 'El token de API ha expirado', 'api_key_expired');
+        } else {
+          await openaiError(reply, 401, 'Token de API inválido', 'invalid_api_key');
+        }
+        return;
+      }
+      if (found.user.role === 'admin' && !found.user.mfaEnabled && store.getAdminMfaRequired()) {
+        await openaiError(
+          reply,
+          403,
+          'Los administradores deben tener MFA activado para usar la API',
+          'mfa_required',
+        );
+        return;
+      }
+      if (!found.scopes.includes(requiredScope)) {
+        await openaiError(
+          reply,
+          403,
+          `El token de API no tiene el alcance necesario (${requiredScope})`,
+          'insufficient_scope',
+        );
+        return;
+      }
+      store.touchApiToken(found.tokenId, req.ip ?? null);
+      req.auth = {
+        user: found.user,
+        sessionId: `api:${found.tokenId}`,
+        renewedUntil: null,
+      };
     };
   };
 
-  app.get('/v1/models', { preHandler: requireApiToken }, async (_req, reply) => {
+  app.get('/v1/models', { preHandler: requireApiToken('models') }, async (_req, reply) => {
     try {
       const models = await listModels();
       return {
@@ -120,7 +136,7 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
     }
   });
 
-  app.post('/v1/chat/completions', { preHandler: requireApiToken }, async (req, reply) => {
+  app.post('/v1/chat/completions', { preHandler: requireApiToken('chat') }, async (req, reply) => {
     const parsed = chatSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return openaiError(reply, 400, parsed.error.issues[0]?.message ?? 'Petición inválida');
@@ -356,6 +372,21 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
         },
       };
     } catch (err) {
+      // Conserva la respuesta parcial si ya se recibió texto; si el fallo fue
+      // antes de generar nada, elimina la conversación recién creada para no
+      // dejar huérfanas que solo contienen el mensaje del usuario.
+      if (content.trim()) {
+        store.addMessage({
+          conversationId: conversation.id,
+          role: 'assistant',
+          content: content.trim(),
+          model: body.model,
+          stats,
+          stopped: true,
+        });
+      } else {
+        store.deleteConversation(conversation.id, user.id);
+      }
       if (body.stream) {
         if (!reply.raw.writableEnded) {
           reply.raw.write(

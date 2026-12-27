@@ -89,6 +89,8 @@ const { db, SCHEMA_VERSION, listSchemaMigrations } = await import('../server/db.
 const store = await import('../server/store.ts');
 
 const app = await buildApp();
+// Flujo MFA cubierto en mfa.test.ts.
+store.setAdminMfaRequired(false);
 
 after(async () => {
   await app.close();
@@ -128,16 +130,132 @@ const adminCookies = `localia_session=${session}; localia_csrf=${sessionCsrf}`;
 const adminHeaders = { cookie: adminCookies, 'x-csrf-token': sessionCsrf! };
 
 test('las migraciones quedan versionadas en schema_migrations', () => {
-  assert.equal(SCHEMA_VERSION, 9);
+  assert.equal(SCHEMA_VERSION, 12);
   const rows = db
     .prepare('SELECT version, name FROM schema_migrations ORDER BY version')
     .all() as Array<{ version: number; name: string }>;
   assert.equal(rows.length, SCHEMA_VERSION);
   assert.deepEqual(
     rows.map((row) => row.version),
-    [1, 2, 3, 4, 5, 6, 7, 8, 9],
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
   );
   assert.equal(listSchemaMigrations().length, SCHEMA_VERSION);
+});
+
+test('tokens de API: alcances, caducidad, uso y rotación', async () => {
+  const created = await app.inject({
+    method: 'POST',
+    url: '/api/me/api-tokens',
+    headers: adminHeaders,
+    payload: { name: 'solo-modelos', scopes: ['models'], expiresInDays: 30 },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const createdData = json(created);
+  assert.deepEqual(createdData.apiToken.scopes, ['models']);
+  const days = (new Date(createdData.apiToken.expiresAt).getTime() - Date.now()) / 86_400_000;
+  assert.ok(days > 29 && days < 31, `caducidad inesperada: ${days} días`);
+  const token = createdData.token as string;
+
+  const models = await app.inject({
+    method: 'GET',
+    url: '/v1/models',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(models.statusCode, 200, models.body);
+
+  const chatDenied = await app.inject({
+    method: 'POST',
+    url: '/v1/chat/completions',
+    headers: { authorization: `Bearer ${token}` },
+    payload: {
+      model: 'gemma4:e2b-it-qat',
+      messages: [{ role: 'user', content: 'Hola' }],
+    },
+  });
+  assert.equal(chatDenied.statusCode, 403, chatDenied.body);
+  assert.equal(json(chatDenied).error.code, 'insufficient_scope');
+
+  const listed = await app.inject({
+    method: 'GET',
+    url: '/api/me/api-tokens',
+    headers: { cookie: adminCookies },
+  });
+  const used = (json(listed).tokens as Array<Record<string, any>>).find(
+    (item) => item.id === createdData.apiToken.id,
+  );
+  assert.ok(used?.lastUsedAt, 'el uso queda registrado');
+  assert.ok(used?.lastUsedIp, 'se registra la IP del último uso');
+
+  const rotated = await app.inject({
+    method: 'POST',
+    url: `/api/me/api-tokens/${createdData.apiToken.id}/rotate`,
+    headers: adminHeaders,
+    payload: { expiresInDays: 7 },
+  });
+  assert.equal(rotated.statusCode, 200, rotated.body);
+  const newToken = json(rotated).token as string;
+  assert.notEqual(newToken, token);
+  assert.deepEqual(json(rotated).apiToken.scopes, ['models']);
+
+  const oldRejected = await app.inject({
+    method: 'GET',
+    url: '/v1/models',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.equal(oldRejected.statusCode, 401);
+  const newWorks = await app.inject({
+    method: 'GET',
+    url: '/v1/models',
+    headers: { authorization: `Bearer ${newToken}` },
+  });
+  assert.equal(newWorks.statusCode, 200, newWorks.body);
+
+  const audit = await app.inject({
+    method: 'GET',
+    url: '/api/admin/audit?limit=100',
+    headers: { cookie: adminCookies },
+  });
+  assert.equal(audit.statusCode, 200, audit.body);
+  assert.ok(
+    (json(audit).entries as Array<{ event: string }>).some(
+      (entry) => entry.event === 'api_token_rotated',
+    ),
+    'la rotación queda en auditoría',
+  );
+
+  const invalidScope = await app.inject({
+    method: 'POST',
+    url: '/api/me/api-tokens',
+    headers: adminHeaders,
+    payload: { name: 'invalido', scopes: ['admin'] },
+  });
+  assert.equal(invalidScope.statusCode, 400);
+  const invalidExpiry = await app.inject({
+    method: 'POST',
+    url: '/api/me/api-tokens',
+    headers: adminHeaders,
+    payload: { name: 'invalido', expiresInDays: 0 },
+  });
+  assert.equal(invalidExpiry.statusCode, 400);
+
+  const expiring = await app.inject({
+    method: 'POST',
+    url: '/api/me/api-tokens',
+    headers: adminHeaders,
+    payload: { name: 'caducado', expiresInDays: 1 },
+  });
+  assert.equal(expiring.statusCode, 201, expiring.body);
+  db.prepare('UPDATE api_tokens SET expires_at = ? WHERE id = ?').run(
+    new Date(Date.now() - 1000).toISOString(),
+    json(expiring).apiToken.id,
+  );
+  const expired = await app.inject({
+    method: 'GET',
+    url: '/v1/models',
+    headers: { authorization: `Bearer ${json(expiring).token}` },
+  });
+  assert.equal(expired.statusCode, 401, expired.body);
+  assert.equal(json(expired).error.code, 'api_key_expired');
 });
 
 test('tokens de API: crear, listar sin filtrar el secreto, revocar', async () => {
@@ -157,7 +275,11 @@ test('tokens de API: crear, listar sin filtrar el secreto, revocar', async () =>
     headers: { cookie: adminCookies },
   });
   assert.equal(listed.statusCode, 200);
-  assert.equal(json(listed).tokens.length, 1);
+  assert.ok(
+    (json(listed).tokens as Array<{ id: string; name: string }>).some(
+      (item) => item.id === json(created).apiToken.id && item.name === 'pruebas',
+    ),
+  );
   assert.ok(!listed.body.includes(token), 'el listado no debe devolver el token en claro');
 
   const unauthorized = await app.inject({ method: 'GET', url: '/v1/models' });

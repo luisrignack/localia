@@ -75,8 +75,8 @@ export default async function adminRoutes(app: FastifyInstance): Promise<void> {
     return { layout };
   });
 
-  // Doble factor (TOTP) obligatorio para administradores. Desactivado por
-  // defecto; el administrador lo activa o desactiva desde Usuarios.
+  // Doble factor (TOTP) obligatorio para administradores. Activado por
+  // defecto; el administrador lo desactiva o reactiva desde Usuarios.
   app.get('/api/admin/settings/admin-mfa', { preHandler: requireAdmin }, async () => {
     return { required: store.getAdminMfaRequired() };
   });

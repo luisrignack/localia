@@ -16,6 +16,10 @@ const store = await import('../server/store.ts');
 const { saveDocument, documentPath } = await import('../server/documents/store.ts');
 
 const app = await buildApp();
+// Este archivo prueba autenticación, permisos e historial; el flujo MFA se
+// cubre en mfa.test.ts. Se desactiva la exigencia por defecto para poder
+// iniciar sesión como administrador solo con contraseña.
+store.setAdminMfaRequired(false);
 
 after(async () => {
   await app.close();

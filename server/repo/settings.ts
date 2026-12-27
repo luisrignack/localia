@@ -58,11 +58,14 @@ export function setAssistantLayout(layout: AssistantLayout): void {
 
 const ADMIN_MFA_KEY = 'admin_mfa_required';
 
-/** Desactivado por defecto; el administrador puede activarlo en Usuarios. */
+/**
+ * Activado por defecto para administradores. Solo se desactiva si un
+ * administrador guarda explícitamente el valor '0' en la configuración.
+ */
 export function getAdminMfaRequired(): boolean {
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(ADMIN_MFA_KEY) as
     { value: string } | undefined;
-  return row?.value === '1';
+  return row?.value !== '0';
 }
 
 export function setAdminMfaRequired(required: boolean): void {
