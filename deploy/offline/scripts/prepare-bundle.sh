@@ -26,7 +26,7 @@ VERSION="${VERSION:-$(node -p "require('./package.json').version" 2>/dev/null ||
 DOMAIN="${DOMAIN:-localia.lan}"
 OUT="${OUT:-$ROOT/deploy/offline/bundle}"
 NGINX_IMAGE="${NGINX_IMAGE:-nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10}"
-OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.40.24}"
+OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.40.25-dory2}"
 MODELS_VOLUME="${MODELS_VOLUME:-}"
 MINICO_GGUF="${MINICO_GGUF:-}"
 QWEN_GGUF="${QWEN_GGUF:-}"
@@ -218,6 +218,9 @@ ensure_image() {
   fi
 }
 ensure_image "$NGINX_IMAGE" NGINX_IMAGE
+if [[ "$OLLAMA_IMAGE" == *dory2* ]] && ! docker image inspect "$OLLAMA_IMAGE" >/dev/null 2>&1; then
+  die "falta la imagen $OLLAMA_IMAGE (backend dory2 para Nemotron). Constrúyela con deploy/offline/scripts/build-ollama-dory2.sh"
+fi
 ensure_image "$OLLAMA_IMAGE" OLLAMA_IMAGE
 
 echo
@@ -389,6 +392,7 @@ cp "$ROOT/deploy/offline/scripts/docker-hosts.sh" "$OUT/scripts/"
 cp "$ROOT/deploy/offline/scripts/setup-encrypted-data.sh" "$OUT/scripts/"
 cp "$ROOT/deploy/offline/scripts/backup-encrypted.sh" "$OUT/scripts/"
 cp "$ROOT/deploy/offline/scripts/restore-encrypted.sh" "$OUT/scripts/"
+cp "$ROOT/deploy/offline/scripts/build-ollama-dory2.sh" "$OUT/scripts/"
 cp "$ROOT/deploy/offline/install.sh" "$OUT/"
 # Opción nativa sin Docker: unidad systemd y Nginx del sistema.
 cp "$ROOT/deploy/localia.service" "$ROOT/deploy/nginx.conf.example" "$OUT/native/"
@@ -398,7 +402,7 @@ if [[ -f "$ROOT/deploy/offline/MODELOS-GEMMA4.md" ]]; then
 fi
 chmod +x "$OUT/install.sh" "$OUT/scripts/generate-certs.sh" "$OUT/scripts/docker-hosts.sh" \
   "$OUT/scripts/setup-encrypted-data.sh" "$OUT/scripts/backup-encrypted.sh" \
-  "$OUT/scripts/restore-encrypted.sh"
+  "$OUT/scripts/restore-encrypted.sh" "$OUT/scripts/build-ollama-dory2.sh"
 # Los datos y la configuración con secretos no deben quedar legibles para todos.
 # El directorio de certificados debe seguir siendo recorrible por el usuario
 # `node` del contenedor (lee /certs/ldap-ca.crt): solo la clave TLS es privada.

@@ -35,7 +35,8 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
   audio), `qwen2.5-coder:3b-instruct-q5_0` (3,4B Q5_0 especializado en código,
   con herramientas; sin visión ni audio) y
   `nemotron-dory2:4b-abliterated-q4_k_m` (4,1B Q4_K_M con razonamiento y
-  herramientas; sin visión ni audio). Consulta
+  herramientas; sin visión ni audio; requiere la imagen
+  `ollama/ollama:0.40.25-dory2` con backend `dory2`). Consulta
   [`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md) para instalar o importar modelos.
 - **OpenSSL** solo para generar los certificados autofirmados de desarrollo.
 - Opcional: Nginx o Caddy si prefieres terminar TLS en un proxy.

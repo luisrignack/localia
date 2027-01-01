@@ -53,8 +53,14 @@ EOF
 
 `nemotron-dory2:4b-abliterated-q4_k_m` es un modelo de 4,1B en Q4_K_M
 (familia `dory2`) con razonamiento visible (`thinking`) y herramientas
-(`tools`), sin visión ni audio. Su ventana nativa es de 262 144 tokens. Se
-importa desde su GGUF (`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`):
+(`tools`), sin visión ni audio. Su ventana nativa es de 262 144 tokens. La
+arquitectura `dory2` no está en llama.cpp del Ollama oficial 0.40.25 (falla con
+`unknown model architecture: 'dory2'`): la máquina debe usar la imagen
+`ollama/ollama:0.40.25-dory2`, que incluye el backend llama.cpp de la rama
+`nemotron-academia` (se construye con
+`deploy/offline/scripts/build-ollama-dory2.sh` o ya viene en el paquete
+offline). Se importa desde su GGUF
+(`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`):
 
 ```bash
 ollama create nemotron-dory2:4b-abliterated-q4_k_m -f - <<'EOF'
@@ -261,6 +267,7 @@ patrón por familia, por ejemplo `gemma4`).
 | `invalid model name` | El nombre no cumple el formato | Usa `gemma4:26b-a4b-it-qat` |
 | `no such file or directory` | Ruta equivocada en `FROM` | Usa la ruta completa del archivo |
 | `unsupported architecture` | Ollama es viejo | Actualiza Ollama a 0.40.24 o más |
+| `unknown model architecture: 'dory2'` | Ollama oficial sin backend `dory2` | Usa la imagen `ollama/ollama:0.40.25-dory2` (ver Nemotron Dory2.0) |
 | Se queda sin memoria | RAM insuficiente | Usa una PC con 32 GB o baja `num_ctx` |
 
 ## Requisitos

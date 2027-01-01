@@ -63,7 +63,10 @@ EOF
 
 `nemotron-dory2:4b-abliterated-q4_k_m` (2,7 GB) es un modelo de 4,1B en Q4_K_M
 (familia `dory2`) con razonamiento visible (`thinking`) y herramientas
-(`tools`), sin visión ni audio. Se importa desde
+(`tools`), sin visión ni audio. La arquitectura `dory2` no está en el Ollama
+oficial 0.40.25 (`unknown model architecture: 'dory2'`): usa la imagen
+`ollama/ollama:0.40.25-dory2` incluida en el paquete offline (o constrúyela con
+`scripts/build-ollama-dory2.sh`). Se importa desde
 `NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`:
 
 ```bash
@@ -195,7 +198,8 @@ exporta por defecto:
 - `gemma4:12b-it-qat`
 - `minico-m2:1.7b-q8_0`
 - `qwen2.5-coder:3b-instruct-q5_0`
-- `nemotron-dory2:4b-abliterated-q4_k_m`
+- `nemotron-dory2:4b-abliterated-q4_k_m` (requiere la imagen
+  `ollama/ollama:0.40.25-dory2`, que `prepare-bundle.sh` incluye por defecto)
 
 Para exportar otros modelos Gemma 4, usa `--model`:
 

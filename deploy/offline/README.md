@@ -86,7 +86,7 @@ lo copies a equipos no confiables. La clave `ca.key` se queda en
 | --- | --- | --- |
 | Aplicación | Imagen Docker `localia:2.0.0` | ~900 MB |
 | Proxy TLS | Imagen `nginx:1.27-alpine` | ~50 MB |
-| Motor de modelos | Imagen `ollama/ollama:0.40.24` (slim CPU-only) | ~0,8 GB |
+| Motor de modelos | Imagen `ollama/ollama:0.40.25-dory2` (slim CPU-only con backend `dory2`) | ~0,95 GB |
 | Modelos | `gemma4:e4b-it-qat` (6,15 GB) + `gemma4:e2b-it-qat` (4,34 GB) + `gemma4:12b-it-qat` (7,0 GB) + `minico-m2:1.7b-q8_0` (1,85 GB) + `qwen2.5-coder:3b-instruct-q5_0` (2,3 GB) + `nemotron-dory2:4b-abliterated-q4_k_m` (2,7 GB) | ~24,3 GB |
 | Datos | `localia.db`, `localia.db-wal`, `localia.db-shm` y `documents/` | hoy < 1 MB; crece con los documentos |
 | Configuración | `docker-compose.yml`, `.env`, `localia.env`, `nginx/localia.conf.template` | KB |
@@ -106,7 +106,7 @@ velocidad son aproximados y dependen de la CPU.
 | --- | --- | --- | --- | --- |
 | `minico-m2:1.7b-q8_0` | 8 GB | 3 GB | ~5 s | muy rápida (~11 tok/s) |
 | `qwen2.5-coder:3b-instruct-q5_0` | 8 GB | 4 GB | ~20 s | rápida (código) |
-| `nemotron-dory2:4b-abliterated-q4_k_m` | 8 GB | 4 GB | ~20 s | rápida (razonamiento) |
+| `nemotron-dory2:4b-abliterated-q4_k_m` | 8 GB | 4 GB | ~10 s | lenta (~3-4 tok/s, razonamiento) |
 | `gemma4:e2b-it-qat` | 8 GB | 6 GB | ~1 min | rápida |
 | `gemma4:e4b-it-qat` | 12 GB | 8 GB | ~1 min | buena |
 | `gemma4:12b-it-qat` | 16 GB | 10 GB | ~2,5 min | lenta: ~3 tokens/s |
@@ -120,7 +120,10 @@ con soporte de herramientas pero sin visión ni audio; se importa desde su GGUF
 
 Nemotron Dory2.0 4B Abliterated Q4_K_M es un modelo de 4,1B con razonamiento
 visible y herramientas, sin visión ni audio; se importa desde
-`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`.
+`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`. La arquitectura
+`dory2` no existe en Ollama 0.40.25 estándar (da `unknown model architecture:
+'dory2'`): hace falta la imagen `ollama/ollama:0.40.25-dory2` incluida en el
+paquete.
 
 El modelo por defecto de los usuarios comunes sigue siendo
 `gemma4:e2b-it-qat`; el administrador puede cambiarlo en **Usuarios y
@@ -191,18 +194,20 @@ producción. No hay que copiar `node_modules` a la VM.
 
 ```bash
 docker pull nginx:1.27-alpine
-# ollama/ollama:0.40.24 es una imagen slim CPU-only local (sin librerías GPU)
-# que ya está en esta máquina; prepare-bundle.sh la reutiliza sin descargarla.
-docker image inspect ollama/ollama:0.40.24
+# ollama/ollama:0.40.25-dory2 es la imagen slim CPU-only con el backend
+# llama.cpp de dory2. Si no existe en esta máquina, constrúyela una vez con:
+#   ./deploy/offline/scripts/build-ollama-dory2.sh
+# prepare-bundle.sh la reutiliza sin descargarla.
+docker image inspect ollama/ollama:0.40.25-dory2
 
-docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.40.24 \
+docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.40.25-dory2 \
   | zstd -T0 -3 > localia-images-$VERSION.tar.zst
 ```
 
 Si la VM no tiene `zstd`, genera un tar normal:
 
 ```bash
-docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.40.24 \
+docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.40.25-dory2 \
   > localia-images-$VERSION.tar
 ```
 
@@ -223,18 +228,18 @@ Gemma y los GGUF de Minico, Qwen y Nemotron (ver
 docker volume create localia-models-export
 
 docker run --rm -v localia-models-export:/root/.ollama \
-  ollama/ollama:0.40.24 pull gemma4:e4b-it-qat
+  ollama/ollama:0.40.25-dory2 pull gemma4:e4b-it-qat
 
 docker run --rm -v localia-models-export:/root/.ollama \
-  ollama/ollama:0.40.24 pull gemma4:e2b-it-qat
+  ollama/ollama:0.40.25-dory2 pull gemma4:e2b-it-qat
 
 docker run --rm -v localia-models-export:/root/.ollama \
-  ollama/ollama:0.40.24 pull gemma4:12b-it-qat
+  ollama/ollama:0.40.25-dory2 pull gemma4:12b-it-qat
 
 # Minico M2 no está en el catálogo de Ollama: se importa desde su GGUF.
 docker run --rm -i -v localia-models-export:/root/.ollama \
   -v /ruta/Minico-M2-1.7B-Q8_0.gguf:/tmp/minico.gguf:ro \
-  ollama/ollama:0.40.24 create minico-m2:1.7b-q8_0 -f - <<'EOF'
+  ollama/ollama:0.40.25-dory2 create minico-m2:1.7b-q8_0 -f - <<'EOF'
 FROM /tmp/minico.gguf
 PARAMETER temperature 0.6
 PARAMETER top_p 0.95
@@ -245,23 +250,24 @@ EOF
 # Qwen2.5 Coder 3B Q5_0 tampoco está en el catálogo con esta etiqueta.
 docker run --rm -i -v localia-models-export:/root/.ollama \
   -v /ruta/qwen2.5-coder-3b-instruct-q5_0.0.gguf:/tmp/qwen.gguf:ro \
-  ollama/ollama:0.40.24 create qwen2.5-coder:3b-instruct-q5_0 -f - <<'EOF'
+  ollama/ollama:0.40.25-dory2 create qwen2.5-coder:3b-instruct-q5_0 -f - <<'EOF'
 FROM /tmp/qwen.gguf
 PARAMETER num_ctx 8192
 PARAMETER temperature 0.8
 EOF
 
-# Nemotron Dory2.0 4B tampoco está en el catálogo con esta etiqueta.
+# Nemotron Dory2.0 4B tampoco está en el catálogo con esta etiqueta y
+# necesita la imagen con backend dory2 (la estándar falla al cargarlo).
 docker run --rm -i -v localia-models-export:/root/.ollama \
   -v /ruta/NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf:/tmp/dory.gguf:ro \
-  ollama/ollama:0.40.24 create nemotron-dory2:4b-abliterated-q4_k_m -f - <<'EOF'
+  ollama/ollama:0.40.25-dory2 create nemotron-dory2:4b-abliterated-q4_k_m -f - <<'EOF'
 FROM /tmp/dory.gguf
 PARAMETER num_ctx 8192
 PARAMETER temperature 0.6
 EOF
 
 docker run --rm -v localia-models-export:/models:ro -v "$PWD":/backup \
-  --entrypoint sh ollama/ollama:0.40.24 \
+  --entrypoint sh ollama/ollama:0.40.25-dory2 \
   -c 'tar -C /models -cf /backup/ollama-models.tar models'
 
 docker volume rm localia-models-export
@@ -271,14 +277,16 @@ docker volume rm localia-models-export
 Qwen2.5 Coder con `--qwen-gguf RUTA` y Nemotron Dory2.0 con
 `--nemotron-gguf RUTA`, o los busca junto al repositorio
 (`Minico-M2-1.7B-Q8_0.gguf`, `qwen2.5-coder-3b-instruct-q5_0.0.gguf` y
-`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`).
+`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`). Para dory2 usa
+la imagen `ollama/ollama:0.40.25-dory2`; si falta, el script pide construirla
+con `scripts/build-ollama-dory2.sh`.
 
 Opción rápida: reutilizar el volumen de Ollama que ya tienes. Incluye **todos**
 los modelos del equipo (unos 27 GB con los Qwen y LFM de pruebas):
 
 ```bash
 docker run --rm -v rag_ollama_data:/models:ro -v "$PWD":/backup \
-  --entrypoint sh ollama/ollama:0.40.24 \
+  --entrypoint sh ollama/ollama:0.40.25-dory2 \
   -c 'tar -C /models -cf /backup/ollama-models.tar models'
 ```
 
@@ -554,7 +562,7 @@ docker run --rm --user root \
 docker volume create ollama-data 2>/dev/null || true
 docker run --rm \
   -v ollama-data:/data -v "$PWD":/backup \
-  --entrypoint sh ollama/ollama:0.40.24 \
+  --entrypoint sh ollama/ollama:0.40.25-dory2 \
   -c 'cd /data && tar -xf /backup/ollama-models.tar && chown -R root:root /data'
 ```
 

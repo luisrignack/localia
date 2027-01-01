@@ -49,7 +49,7 @@ services:
       - localia
 
   ollama:
-    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.24}
+    image: ${OLLAMA_IMAGE:-ollama/ollama:0.40.25-dory2}
     container_name: localia-ollama
     restart: unless-stopped
     environment:
