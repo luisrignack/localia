@@ -27,7 +27,7 @@
     "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
-    "@fastify/cookie": "^11.0.2",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.0.1",
     "@fastify/rate-limit": "^10.2.2",
     "@fastify/static": "^10.1.12",
