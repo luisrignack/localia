@@ -1,8 +1,8 @@
-# Modelos Gemma 4, Minico M2 y Qwen2.5 Coder para IA Local
+# Modelos Gemma 4, Minico M2, Qwen2.5 Coder y Nemotron Dory2.0 para IA Local
 
 Este documento lista las URL oficiales de descarga de los modelos Gemma 4 y
-cómo importar Minico M2 y Qwen2.5 Coder. Prioridad del proyecto: modelos Gemma 4
-`*-it-qat` (QAT, mejor calidad en 4-bit).
+cómo importar Minico M2, Qwen2.5 Coder y Nemotron Dory2.0. Prioridad del
+proyecto: modelos Gemma 4 `*-it-qat` (QAT, mejor calidad en 4-bit).
 
 ## Prioridad: modelos usados por este proyecto (`-it-qat`)
 
@@ -40,10 +40,10 @@ EOF
 ```
 
 El paquete offline lo incluye y
-`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder)` lo habilita junto a Gemma 4
-y Qwen2.5 Coder. El modelo por defecto de los usuarios comunes sigue siendo
-`gemma4:e2b-it-qat`; el administrador puede fijar otro desde **Usuarios y
-configuración** o con `DEFAULT_USER_MODEL`.
+`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder|nemotron-dory2)` lo habilita
+junto a Gemma 4, Qwen2.5 Coder y Nemotron Dory2.0. El modelo por defecto de
+los usuarios comunes sigue siendo `gemma4:e2b-it-qat`; el administrador puede
+fijar otro desde **Usuarios y configuración** o con `DEFAULT_USER_MODEL`.
 
 ### Qwen2.5 Coder 3B Instruct Q5_0
 
@@ -56,6 +56,21 @@ ollama create qwen2.5-coder:3b-instruct-q5_0 -f - <<'EOF'
 FROM /ruta/qwen2.5-coder-3b-instruct-q5_0.0.gguf
 PARAMETER num_ctx 8192
 PARAMETER temperature 0.8
+EOF
+```
+
+### Nemotron Dory2.0 4B Abliterated Q4_K_M
+
+`nemotron-dory2:4b-abliterated-q4_k_m` (2,7 GB) es un modelo de 4,1B en Q4_K_M
+(familia `dory2`) con razonamiento visible (`thinking`) y herramientas
+(`tools`), sin visión ni audio. Se importa desde
+`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`:
+
+```bash
+ollama create nemotron-dory2:4b-abliterated-q4_k_m -f - <<'EOF'
+FROM /ruta/NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.6
 EOF
 ```
 
@@ -171,14 +186,16 @@ Nota: Unsloth solo recomienda una cuantización QAT por modelo (`UD-Q4_K_XL`).
 
 ## Regla para el paquete de despliegue
 
-En el paquete para la PC remota se copian los modelos Gemma 4, Minico M2 y
-Qwen2.5 Coder. El script `scripts/prepare-bundle.sh` ya exporta por defecto:
+En el paquete para la PC remota se copian los modelos Gemma 4, Minico M2,
+Qwen2.5 Coder y Nemotron Dory2.0. El script `scripts/prepare-bundle.sh` ya
+exporta por defecto:
 
 - `gemma4:e4b-it-qat`
 - `gemma4:e2b-it-qat`
 - `gemma4:12b-it-qat`
 - `minico-m2:1.7b-q8_0`
 - `qwen2.5-coder:3b-instruct-q5_0`
+- `nemotron-dory2:4b-abliterated-q4_k_m`
 
 Para exportar otros modelos Gemma 4, usa `--model`:
 

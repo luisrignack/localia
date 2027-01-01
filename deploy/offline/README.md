@@ -41,8 +41,8 @@ Si el puerto **443** de la VM ya está ocupado, prepara el paquete con
 `--https-port 8443` (y, si hace falta, `--http-port 8080`): la URL pasa a ser
 `https://ia.etecsa.cu:8443` y el instalador comprueba la salud en ese puerto.
 
-El script de preparación tarda bastante y necesita unos **50 GB libres**
-(imagen, volumen temporal de modelos y tar final; el paquete ocupa ~22,8 GB).
+El script de preparación tarda bastante y necesita unos **55 GB libres**
+(imagen, volumen temporal de modelos y tar final; el paquete ocupa ~25,5 GB).
 Si reutilizas un `ollama-models.tar` ya generado con `--keep-models`, bastan
 unos **5 GB**. Sustituye el dominio y la IP por los reales; los valores deben
 coincidir con el DNS/host que usarán los usuarios.
@@ -87,7 +87,7 @@ lo copies a equipos no confiables. La clave `ca.key` se queda en
 | Aplicación | Imagen Docker `localia:2.0.0` | ~900 MB |
 | Proxy TLS | Imagen `nginx:1.27-alpine` | ~50 MB |
 | Motor de modelos | Imagen `ollama/ollama:0.40.24` (slim CPU-only) | ~0,8 GB |
-| Modelos | `gemma4:e4b-it-qat` (6,15 GB) + `gemma4:e2b-it-qat` (4,34 GB) + `gemma4:12b-it-qat` (7,0 GB) + `minico-m2:1.7b-q8_0` (1,85 GB) + `qwen2.5-coder:3b-instruct-q5_0` (2,3 GB) | ~21,6 GB |
+| Modelos | `gemma4:e4b-it-qat` (6,15 GB) + `gemma4:e2b-it-qat` (4,34 GB) + `gemma4:12b-it-qat` (7,0 GB) + `minico-m2:1.7b-q8_0` (1,85 GB) + `qwen2.5-coder:3b-instruct-q5_0` (2,3 GB) + `nemotron-dory2:4b-abliterated-q4_k_m` (2,7 GB) | ~24,3 GB |
 | Datos | `localia.db`, `localia.db-wal`, `localia.db-shm` y `documents/` | hoy < 1 MB; crece con los documentos |
 | Configuración | `docker-compose.yml`, `.env`, `localia.env`, `nginx/localia.conf.template` | KB |
 | Certificados | CA interna + certificado del servidor | KB |
@@ -106,6 +106,7 @@ velocidad son aproximados y dependen de la CPU.
 | --- | --- | --- | --- | --- |
 | `minico-m2:1.7b-q8_0` | 8 GB | 3 GB | ~5 s | muy rápida (~11 tok/s) |
 | `qwen2.5-coder:3b-instruct-q5_0` | 8 GB | 4 GB | ~20 s | rápida (código) |
+| `nemotron-dory2:4b-abliterated-q4_k_m` | 8 GB | 4 GB | ~20 s | rápida (razonamiento) |
 | `gemma4:e2b-it-qat` | 8 GB | 6 GB | ~1 min | rápida |
 | `gemma4:e4b-it-qat` | 12 GB | 8 GB | ~1 min | buena |
 | `gemma4:12b-it-qat` | 16 GB | 10 GB | ~2,5 min | lenta: ~3 tokens/s |
@@ -116,6 +117,10 @@ tiene visión ni audio**. Para adjuntar imágenes hay que usar un modelo Gemma 4
 Qwen2.5 Coder 3B Instruct Q5_0 es un modelo de 3,4B especializado en código,
 con soporte de herramientas pero sin visión ni audio; se importa desde su GGUF
 (`qwen2.5-coder-3b-instruct-q5_0.0.gguf`).
+
+Nemotron Dory2.0 4B Abliterated Q4_K_M es un modelo de 4,1B con razonamiento
+visible y herramientas, sin visión ni audio; se importa desde
+`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`.
 
 El modelo por defecto de los usuarios comunes sigue siendo
 `gemma4:e2b-it-qat`; el administrador puede cambiarlo en **Usuarios y
@@ -209,9 +214,10 @@ docker save localia:$VERSION nginx:1.27-alpine ollama/ollama:0.40.24 \
 
 Las URL oficiales de descarga y las variantes QAT están en [`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md).
 
-Opción limpia: descargar los tres Gemma 4 e importar Minico M2 y Qwen2.5 Coder
-en un volumen temporal. Necesita Internet en esta máquina para Gemma y los GGUF
-de Minico y Qwen (ver [`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md)).
+Opción limpia: descargar los tres Gemma 4 e importar Minico M2, Qwen2.5 Coder y
+Nemotron Dory2.0 en un volumen temporal. Necesita Internet en esta máquina para
+Gemma y los GGUF de Minico, Qwen y Nemotron (ver
+[`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md)).
 
 ```bash
 docker volume create localia-models-export
@@ -245,6 +251,15 @@ PARAMETER num_ctx 8192
 PARAMETER temperature 0.8
 EOF
 
+# Nemotron Dory2.0 4B tampoco está en el catálogo con esta etiqueta.
+docker run --rm -i -v localia-models-export:/root/.ollama \
+  -v /ruta/NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf:/tmp/dory.gguf:ro \
+  ollama/ollama:0.40.24 create nemotron-dory2:4b-abliterated-q4_k_m -f - <<'EOF'
+FROM /tmp/dory.gguf
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.6
+EOF
+
 docker run --rm -v localia-models-export:/models:ro -v "$PWD":/backup \
   --entrypoint sh ollama/ollama:0.40.24 \
   -c 'tar -C /models -cf /backup/ollama-models.tar models'
@@ -252,9 +267,11 @@ docker run --rm -v localia-models-export:/models:ro -v "$PWD":/backup \
 docker volume rm localia-models-export
 ```
 
-`prepare-bundle.sh` hace lo mismo: importa Minico con `--minico-gguf RUTA` y
-Qwen2.5 Coder con `--qwen-gguf RUTA`, o los busca junto al repositorio
-(`Minico-M2-1.7B-Q8_0.gguf` y `qwen2.5-coder-3b-instruct-q5_0.0.gguf`).
+`prepare-bundle.sh` hace lo mismo: importa Minico con `--minico-gguf RUTA`,
+Qwen2.5 Coder con `--qwen-gguf RUTA` y Nemotron Dory2.0 con
+`--nemotron-gguf RUTA`, o los busca junto al repositorio
+(`Minico-M2-1.7B-Q8_0.gguf`, `qwen2.5-coder-3b-instruct-q5_0.0.gguf` y
+`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`).
 
 Opción rápida: reutilizar el volumen de Ollama que ya tienes. Incluye **todos**
 los modelos del equipo (unos 27 GB con los Qwen y LFM de pruebas):
@@ -265,12 +282,12 @@ docker run --rm -v rag_ollama_data:/models:ro -v "$PWD":/backup \
   -c 'tar -C /models -cf /backup/ollama-models.tar models'
 ```
 
-El tar contiene `models/manifests`, `models/manifests-v2` (Minico y Qwen),
+El tar contiene `models/manifests`, `models/manifests-v2` (Minico, Qwen y Nemotron),
 `models/blobs` y `models/metadata`. En la VM se extrae en el volumen de
 Ollama; no hace falta volver a descargar nada.
 
 Al regenerar un paquete, `--keep-models` reutiliza el `ollama-models.tar` que
-ya exista en `--output` y evita volver a descargar/exportar los ~21,6 GB.
+ya exista en `--output` y evita volver a descargar/exportar los ~24,3 GB.
 
 ### 3.4 Copiar los datos
 
@@ -419,7 +436,7 @@ Se necesita **Docker Compose v2** (`docker compose version`). Si solo hay
 ```bash
 cd /opt/localia-offline
 VERSION=2.0.0
-# También recorre el tar de modelos (~21,6 GB): puede tardar varios minutos.
+# También recorre el tar de modelos (~24,3 GB): puede tardar varios minutos.
 sha256sum -c SHA256SUMS
 
 # Con zstd
@@ -577,8 +594,8 @@ docker compose exec ollama ollama list
 ```
 
 Deben aparecer `gemma4:e4b-it-qat`, `gemma4:e2b-it-qat`,
-`gemma4:12b-it-qat`, `minico-m2:1.7b-q8_0` y
-`qwen2.5-coder:3b-instruct-q5_0`.
+`gemma4:12b-it-qat`, `minico-m2:1.7b-q8_0`, `qwen2.5-coder:3b-instruct-q5_0`
+y `nemotron-dory2:4b-abliterated-q4_k_m`.
 
 ---
 
@@ -727,7 +744,7 @@ PORT=3000
 DATA_DIR=/var/lib/localia
 WEB_DIR=/opt/localia/dist
 OLLAMA_URL=http://127.0.0.1:11434
-MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder)
+MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder|nemotron-dory2)
 UNLOAD_ON_MODEL_SWITCH=1
 COOKIE_SECURE=1
 TRUST_PROXY=1

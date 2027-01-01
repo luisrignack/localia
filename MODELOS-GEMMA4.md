@@ -1,4 +1,4 @@
-# Modelos Gemma 4, Minico M2 y Qwen2.5 Coder
+# Modelos Gemma 4, Minico M2, Qwen2.5 Coder y Nemotron Dory2.0
 
 Enlaces de descarga, importación y datos de cada modelo.
 
@@ -11,8 +11,9 @@ Enlaces de descarga, importación y datos de cada modelo.
 | `gemma4:12b-it-qat` | 7,0 GB | 16 GB |
 | `minico-m2:1.7b-q8_0` | 1,85 GB | 8 GB (3 GB libres) |
 | `qwen2.5-coder:3b-instruct-q5_0` | 2,3 GB | 6 GB (4 GB libres) |
+| `nemotron-dory2:4b-abliterated-q4_k_m` | 2,7 GB | 8 GB (4 GB libres) |
 
-Los cinco están en el paquete offline `/FILM/localia-offline/ollama-models.tar`.
+Los seis están en el paquete offline `/FILM/localia-offline/ollama-models.tar`.
 
 ## Minico M2 1.7B Q8_0
 
@@ -48,10 +49,26 @@ PARAMETER temperature 0.8
 EOF
 ```
 
-`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder)` habilita Gemma 4, Minico y
-Qwen2.5 Coder. El modelo por defecto de los usuarios comunes puede seguir
-siendo `gemma4:e2b-it-qat` (tiene visión y audio); un administrador puede
-cambiarlo desde **Usuarios y configuración** o con `DEFAULT_USER_MODEL`.
+## Nemotron Dory2.0 4B Abliterated Q4_K_M
+
+`nemotron-dory2:4b-abliterated-q4_k_m` es un modelo de 4,1B en Q4_K_M
+(familia `dory2`) con razonamiento visible (`thinking`) y herramientas
+(`tools`), sin visión ni audio. Su ventana nativa es de 262 144 tokens. Se
+importa desde su GGUF (`NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf`):
+
+```bash
+ollama create nemotron-dory2:4b-abliterated-q4_k_m -f - <<'EOF'
+FROM /ruta/NVIDIA-Nemotron-Labs-Dory2.0-4B-abliterated-Q4_K_M.0.gguf
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.6
+EOF
+```
+
+`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder|nemotron-dory2)` habilita
+Gemma 4, Minico, Qwen2.5 Coder y Nemotron Dory2.0. El modelo por defecto de los
+usuarios comunes puede seguir siendo `gemma4:e2b-it-qat` (tiene visión y
+audio); un administrador puede cambiarlo desde **Usuarios y configuración** o
+con `DEFAULT_USER_MODEL`.
 
 La plantilla de Minico usa razonamiento `high` por defecto; en CPU eso puede
 llevar a varios minutos de *thinking* antes de escribir la respuesta. Localia
@@ -230,8 +247,9 @@ La primera respuesta tarda más, porque carga el modelo en la RAM.
 2. Abre una conversación y pulsa el selector de modelo.
 3. El modelo nuevo debe aparecer con el nombre que pusiste.
 
-El sistema muestra los modelos que empiezan por `gemma4`, `minico-m2` o
-`qwen2.5-coder` (`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder)`). Si añades
+El sistema muestra los modelos que empiezan por `gemma4`, `minico-m2`,
+`qwen2.5-coder` o `nemotron-dory2`
+(`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder|nemotron-dory2)`). Si añades
 otro modelo, actualiza ese patrón en `.env` o `localia.env` (lo habitual es un
 patrón por familia, por ejemplo `gemma4`).
 
