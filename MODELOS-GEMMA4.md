@@ -1,4 +1,4 @@
-# Modelos Gemma 4 y Minico M2
+# Modelos Gemma 4, Minico M2 y Qwen2.5 Coder
 
 Enlaces de descarga, importación y datos de cada modelo.
 
@@ -10,8 +10,9 @@ Enlaces de descarga, importación y datos de cada modelo.
 | `gemma4:e4b-it-qat` | 6,1 GB | 12 GB |
 | `gemma4:12b-it-qat` | 7,0 GB | 16 GB |
 | `minico-m2:1.7b-q8_0` | 1,85 GB | 8 GB (3 GB libres) |
+| `qwen2.5-coder:3b-instruct-q5_0` | 2,3 GB | 6 GB (4 GB libres) |
 
-Los cuatro están en el paquete offline `/FILM/localia-offline/ollama-models.tar`.
+Los cinco están en el paquete offline `/FILM/localia-offline/ollama-models.tar`.
 
 ## Minico M2 1.7B Q8_0
 
@@ -31,10 +32,26 @@ PARAMETER repeat_penalty 1.0
 EOF
 ```
 
-`MODEL_PATTERN=^(gemma4|minico-m2)` habilita Gemma 4 y Minico. El modelo por
-defecto de los usuarios comunes puede seguir siendo `gemma4:e2b-it-qat` (tiene
-visión y audio); un administrador puede cambiarlo desde **Usuarios y
-configuración** o con `DEFAULT_USER_MODEL`.
+## Qwen2.5 Coder 3B Instruct Q5_0
+
+`qwen2.5-coder:3b-instruct-q5_0` es un modelo de 3,4B en Q5_0 (familia `qwen2`)
+especializado en código, con soporte de herramientas (`tools`), sin visión ni
+razonamiento visible. Su ventana nativa es de 32 768 tokens. Se importa desde
+su GGUF (`qwen2.5-coder-3b-instruct-q5_0.0.gguf`), porque esta etiqueta no está
+en el catálogo público de Ollama:
+
+```bash
+ollama create qwen2.5-coder:3b-instruct-q5_0 -f - <<'EOF'
+FROM /ruta/qwen2.5-coder-3b-instruct-q5_0.0.gguf
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.8
+EOF
+```
+
+`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder)` habilita Gemma 4, Minico y
+Qwen2.5 Coder. El modelo por defecto de los usuarios comunes puede seguir
+siendo `gemma4:e2b-it-qat` (tiene visión y audio); un administrador puede
+cambiarlo desde **Usuarios y configuración** o con `DEFAULT_USER_MODEL`.
 
 La plantilla de Minico usa razonamiento `high` por defecto; en CPU eso puede
 llevar a varios minutos de *thinking* antes de escribir la respuesta. Localia
@@ -213,10 +230,10 @@ La primera respuesta tarda más, porque carga el modelo en la RAM.
 2. Abre una conversación y pulsa el selector de modelo.
 3. El modelo nuevo debe aparecer con el nombre que pusiste.
 
-El sistema muestra los modelos que empiezan por `gemma4` o `minico-m2`
-(`MODEL_PATTERN=^(gemma4|minico-m2)`). Si añades otro modelo, actualiza ese
-patrón en `.env` o `localia.env` (lo habitual es un patrón por familia, por
-ejemplo `gemma4`).
+El sistema muestra los modelos que empiezan por `gemma4`, `minico-m2` o
+`qwen2.5-coder` (`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder)`). Si añades
+otro modelo, actualiza ese patrón en `.env` o `localia.env` (lo habitual es un
+patrón por familia, por ejemplo `gemma4`).
 
 ### Paso 8: si algo falla
 

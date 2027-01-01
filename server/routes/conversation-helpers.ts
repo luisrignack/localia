@@ -58,7 +58,20 @@ export function assertContextAllowed(req: FastifyRequest, numCtx: number | undef
   }
 }
 
+// Generaciones en curso (chat web y API compatible con OpenAI), indexadas por
+// conversación. Se usa para bloquear la misma conversación y para el límite
+// global MAX_CONCURRENT_GENERATIONS.
 export const activeStreams = new Set<string>();
+
+// Reserva atómica de un cupo de generación: comprueba el límite y ocupa la
+// clave en el mismo tick (sin await), de modo que dos peticiones simultáneas
+// no pueden superar MAX_CONCURRENT_GENERATIONS.
+export function tryReserveStream(key: string): boolean {
+  if (activeStreams.has(key)) return false;
+  if (activeStreams.size >= config.maxConcurrentGenerations) return false;
+  activeStreams.add(key);
+  return true;
+}
 
 // Modelos con generaciones en curso: no se descargan mientras se estén usando.
 const activeModels = new Map<string, number>();

@@ -12,7 +12,7 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 - **Código resaltado** con Shiki (temas claro/oscuro), copia al portapapeles y lenguajes detectados automáticamente.
 - **Multiusuario** con roles `admin`/`user`. Las cuentas las crea un administrador; no hay registro abierto.
 - **Seguridad de sesión**: contraseñas con scrypt, sesiones en base de datos con caducidad deslizante, inactividad (8 h) y **límite absoluto** (30 días), cookies `HttpOnly` + `SameSite=Strict`, CSRF de doble envío, comprobación de `Origin`, CSP, límite de intentos por usuario e IP y rate limiting general. El **doble factor (MFA TOTP)** para administradores está **activado por defecto** y puede desactivarse o reactivarse desde **Usuarios y configuración**; los códigos TOTP no se pueden reutilizar dentro de su ventana. Las cuentas desactivadas reciben el mismo error genérico que unas credenciales incorrectas.
-- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, `gemma4*` y `minico-m2*`). Solo el administrador cambia de modelo; los usuarios comunes usan siempre el fijado por él. Antes de cargar un modelo nuevo se espera a que terminen las generaciones en curso del anterior y se verifica su descarga de memoria. La interfaz muestra una barra indeterminada con las fases **Liberando → Cargando → Generando**.
+- **Selector limitado a tus modelos locales** mediante `MODEL_PATTERN` (por defecto, `gemma4*`, `minico-m2*` y `qwen2.5-coder*`). Solo el administrador cambia de modelo; los usuarios comunes usan siempre el fijado por él. Antes de cargar un modelo nuevo se espera a que terminen las generaciones en curso del anterior y se verifica su descarga de memoria. La interfaz muestra una barra indeterminada con las fases **Liberando → Cargando → Generando**.
 - **Edición de mensajes**: desde el lápiz de cualquier mensaje propio se corrige el texto, se descartan los turnos posteriores y se regenera la respuesta.
 - **Citas de adjuntos**: cuando el modelo usa un archivo adjunto lo cita como `[Fuente: nombre]` y la respuesta muestra chips con las fuentes citadas.
 - **Panel de consumo** (administradores): respuestas, tokens de entrada/salida, tiempo total y desglose por usuario y modelo.
@@ -30,10 +30,11 @@ Interfaz web multiusuario para [Ollama](https://ollama.com), con identidad corpo
 - **Node.js 24 o superior** (usa *type stripping* nativo y `node:sqlite`).
 - **Ollama** accesible desde el servidor (por defecto `http://127.0.0.1:11434`).
 - Modelos con **razonamiento visible** y soporte de herramientas, como
-  `gemma4:e2b-it-qat`/`e4b-it-qat` (con visión y audio) y
+  `gemma4:e2b-it-qat`/`e4b-it-qat` (con visión y audio),
   `minico-m2:1.7b-q8_0` (1,7B Q8_0, el más rápido y ligero; sin visión ni
-  audio). Consulta [`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md) para instalar o
-  importar modelos.
+  audio) y `qwen2.5-coder:3b-instruct-q5_0` (3,4B Q5_0 especializado en código,
+  con herramientas; sin visión ni audio). Consulta
+  [`MODELOS-GEMMA4.md`](MODELOS-GEMMA4.md) para instalar o importar modelos.
 - **OpenSSL** solo para generar los certificados autofirmados de desarrollo.
 - Opcional: Nginx o Caddy si prefieres terminar TLS en un proxy.
 
@@ -44,7 +45,7 @@ Si buscas alternativas de modelos para CPU sin GPU, hay una lista de cuantizacio
 ```bash
 npm install
 npm run certs:dev         # CA local + certificado para localhost en certs/
-cp .env.example .env      # ajusta HOST, OLLAMA_URL y MODEL_PATTERN (incluye Minico)
+cp .env.example .env      # ajusta HOST, OLLAMA_URL y MODEL_PATTERN (incluye Minico y Qwen2.5 Coder)
 npm run build
 npm start                 # https://127.0.0.1:9443
 ```
@@ -98,7 +99,7 @@ En resumen: se construyen las imágenes y se descargan los modelos en una máqui
 | `WEB_DIR` | `./dist` | Directorio del frontend compilado. |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | URL de Ollama. |
 | `OLLAMA_TIMEOUT_MS` | `10000` | Timeout de las consultas de modelos/versión. |
-| `MODEL_PATTERN` | `^(gemma4\|minico-m2)` | Regex de los modelos visibles y aceptados. |
+| `MODEL_PATTERN` | `^(gemma4\|minico-m2\|qwen2\.5-coder)` | Regex de los modelos visibles y aceptados. |
 | `REASONING_EFFORT` | `auto` | Nivel de razonamiento (`auto`, `off`, `low`, `medium`, `high`, `max`). En `auto`, Minico M2 usa `low` y el resto su valor por defecto. |
 | `UNLOAD_ON_MODEL_SWITCH` | `1` | Libera y verifica la descarga del modelo anterior antes de cargar uno nuevo, también al cambiar el modelo por defecto, en una conversación nueva o por la API compatible con OpenAI. |
 | `DEFAULT_USER_MODEL` | `gemma4:e2b-it-qat` | Modelo de los usuarios comunes si no hay otro guardado en la base. |
@@ -114,9 +115,10 @@ En resumen: se construyen las imágenes y se descargan los modelos en una máqui
 | `LOGIN_MAX_FAILS` | `3` | Fallos de contraseña antes de bloquear la pareja usuario + IP. |
 | `LOGIN_LOCK_MINUTES` | `15` | Minutos que dura el bloqueo automático para esa pareja usuario + IP. |
 | `SHARE_DAYS` | `30` | Días de validez de un enlace público. |
-| `TRUST_PROXY` | `0` | `1` si hay un proxy inverso de confianza. |
+| `TRUST_PROXY` | `0` | Número de proxies inversos de confianza delante de la app (`1` para Nginx). Solo confía en saltos cuya IP sea privada o loopback. |
 | `MAX_BODY_BYTES` | `2097152` | Tamaño máximo del cuerpo de una petición JSON. |
 | `STREAM_TIMEOUT_MS` | `600000` | Corte máximo de una generación. |
+| `MAX_CONCURRENT_GENERATIONS` | `2` | Generaciones simultáneas máximas (chat web y API OpenAI). El resto recibe `429`. |
 | `MAX_USER_STORAGE_MB` | `500` | Cuota de adjuntos por usuario en MB. |
 | `ATTACHMENT_RATE_LIMIT` | `20` | Subidas de adjuntos por minuto y usuario. |
 | `EXTRACT_TIMEOUT_MS` / `EXTRACT_MAX_MEMORY_MB` | `20000` / `256` | Límites del worker de extracción de documentos. |
@@ -259,7 +261,7 @@ sudo systemctl restart ollama
 
 Después ajusta `OLLAMA_URL` en `docker-compose.yml` si tu red Docker no resuelve `host.docker.internal`.
 
-El contenedor se publica solo en `127.0.0.1`, por eso `TRUST_PROXY` va en `0`: con acceso directo, `X-Forwarded-For` se puede falsear y el límite de intentos de login por IP dejaría de servir. Ponlo en `1` solo si añades un proxy inverso de confianza delante (y entonces activa también `COOKIE_SECURE=1`).
+El contenedor se publica solo en `127.0.0.1`, por eso `TRUST_PROXY` va en `0`: con acceso directo, `X-Forwarded-For` se puede falsear y el límite de intentos de login por IP dejaría de servir. Ponlo en `1` solo si añades un proxy inverso de confianza delante (y entonces activa también `COOKIE_SECURE=1`). El proxy debe **sobrescribir** `X-Forwarded-For` con la IP del cliente (como hace la plantilla de Nginx del kit offline) y la app no debe ser accesible directamente desde la red; con varios proxies encadenados indica el número de saltos (`TRUST_PROXY=2`, etc.).
 
 ## Servicio del sistema
 

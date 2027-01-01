@@ -38,6 +38,7 @@ import {
   prepareModelForChat,
   promptBudget,
   releaseOtherModels,
+  tryReserveStream,
   sseHeaders,
   startHeartbeat,
   updateSchema,
@@ -277,9 +278,16 @@ export default async function conversationRoutes(app: FastifyInstance): Promise<
         pendingAttachments.push(row);
       }
 
-      // Reserva la conversación antes de cualquier await: dos peticiones
-      // simultáneas no pueden pasar ambas la comprobación anterior.
-      activeStreams.add(id);
+      // Límite global de generaciones simultáneas: en hardware pequeño varias
+      // generaciones paralelas saturan Ollama y la máquina. La reserva es
+      // atómica y ocurre antes de cualquier await, así que dos peticiones
+      // simultáneas no pueden superar el límite.
+      if (!tryReserveStream(id)) {
+        throw new HttpError(
+          429,
+          `El servidor está ocupado generando otras respuestas (${activeStreams.size}/${config.maxConcurrentGenerations}). Inténtalo de nuevo en unos segundos.`,
+        );
+      }
 
       try {
         const models = await listModels().catch(() => null);

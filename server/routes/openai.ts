@@ -8,7 +8,9 @@ import type { ApiTokenScope } from '../repo/types.ts';
 import { chatStream, isAllowedModel, listModels, thinkingOption } from '../ollama.ts';
 import { checkUserRateLimit } from '../limits.ts';
 import {
+  activeStreams,
   deriveTitle,
+  tryReserveStream,
   isAdminReq,
   modelFinished,
   pickStats,
@@ -210,15 +212,37 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
       .join('\n\n');
     if (fullSystem) context.unshift({ role: 'system', content: fullSystem });
 
-    const conversation = store.createConversation({
-      userId: user.id,
-      model: body.model,
-      systemPrompt,
-      temperature: body.temperature ?? 0.8,
-      numCtx,
-    });
-    store.updateConversation(conversation.id, user.id, { title: deriveTitle(lastUser.content) });
-    store.addMessage({ conversationId: conversation.id, role: 'user', content: lastUser.content });
+    // Mismo límite global que el chat web. La reserva se hace de forma atómica
+    // antes de crear la conversación, para no dejar conversaciones huérfanas ni
+    // permitir que dos peticiones simultáneas superen el límite.
+    const reservationKey = `openai:${randomBytes(8).toString('hex')}`;
+    if (!tryReserveStream(reservationKey)) {
+      return openaiError(
+        reply,
+        429,
+        'El servidor está ocupado generando otras respuestas. Inténtalo de nuevo en unos segundos.',
+        'rate_limit_exceeded',
+      );
+    }
+    let conversation!: ReturnType<typeof store.createConversation>;
+    try {
+      conversation = store.createConversation({
+        userId: user.id,
+        model: body.model,
+        systemPrompt,
+        temperature: body.temperature ?? 0.8,
+        numCtx,
+      });
+      store.updateConversation(conversation.id, user.id, { title: deriveTitle(lastUser.content) });
+      store.addMessage({ conversationId: conversation.id, role: 'user', content: lastUser.content });
+    } catch (err) {
+      activeStreams.delete(reservationKey);
+      throw err;
+    }
+    // La conversación ya existe: se indexa la reserva por su id para que el
+    // bloqueo por conversación del chat web también la vea.
+    activeStreams.delete(reservationKey);
+    activeStreams.add(conversation.id);
 
     const created = Math.floor(Date.now() / 1000);
     const completionId = `chatcmpl-${randomBytes(12).toString('hex')}`;
@@ -408,6 +432,7 @@ export default async function openaiRoutes(app: FastifyInstance): Promise<void> 
         err instanceof Error ? err.message : 'Error al hablar con Ollama',
       );
     } finally {
+      activeStreams.delete(conversation.id);
       clearTimeout(timeout);
       reply.raw.off('close', onClose);
       reply.raw.off('error', onClose);

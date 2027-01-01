@@ -1,4 +1,5 @@
 import { buildApp } from './app.ts';
+import { activeStreams } from './routes/conversation-helpers.ts';
 import { config } from './config.ts';
 import { db } from './db.ts';
 import {
@@ -105,6 +106,15 @@ if (
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, async () => {
     app.log.info(`Cerrando por ${signal}…`);
+    // Espera a que terminen las generaciones en curso (hasta 30 s) antes de
+    // cerrar, para no cortar respuestas a mitad.
+    const deadline = Date.now() + 30_000;
+    while (activeStreams.size > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (activeStreams.size > 0) {
+      app.log.warn(`Se cierra con ${activeStreams.size} generación(es) en curso`);
+    }
     try {
       await app.close();
       db.close();

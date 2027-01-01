@@ -22,7 +22,7 @@ const int = (v: string | undefined, def: number, min: number, max: number): numb
 };
 
 const ollama = (process.env.OLLAMA_URL ?? 'http://127.0.0.1:11434').replace(/\/+$/, '');
-const modelPattern = process.env.MODEL_PATTERN ?? '^(gemma4|minico-m2)';
+const modelPattern = process.env.MODEL_PATTERN ?? '^(gemma4|minico-m2|qwen2\\.5-coder)';
 
 // Protección de secretos: si `.env` existe, debe ser legible solo por su
 // dueño. En POSIX un grupo u otros con lectura bastaría para exponer la
@@ -138,7 +138,16 @@ export const config = {
   extractTimeoutMs: int(process.env.EXTRACT_TIMEOUT_MS, 20_000, 1_000, 120_000),
   extractMaxMemoryMb: int(process.env.EXTRACT_MAX_MEMORY_MB, 256, 64, 2048),
   envFileMode,
-  trustProxy: bool(process.env.TRUST_PROXY, false),
+  // Número de proxies de confianza delante de la app. `true` del env se
+  // interpreta como un único salto (Nginx). Un número mayor solo tiene sentido
+  // con varios proxies encadenados; `0` desactiva la confianza.
+  trustProxy: (() => {
+    const raw = (process.env.TRUST_PROXY ?? '').trim().toLowerCase();
+    if (raw === '' || raw === '0' || raw === 'false' || raw === 'no' || raw === 'off') return 0;
+    if (raw === 'true' || raw === 'yes' || raw === 'on') return 1;
+    const n = Number.parseInt(raw, 10);
+    return Number.isFinite(n) && n > 0 ? Math.min(n, 10) : 0;
+  })(),
 
   // Si se define, /api/setup exige la cabecera X-Setup-Token. Sin ella, el
   // alta inicial solo se acepta desde localhost. Así una instancia recién
@@ -152,6 +161,11 @@ export const config = {
 
   maxBodyBytes: int(process.env.MAX_BODY_BYTES, 2 * 1024 * 1024, 16 * 1024, 16 * 1024 * 1024),
   streamTimeoutMs: int(process.env.STREAM_TIMEOUT_MS, 10 * 60 * 1000, 30_000, 60 * 60 * 1000),
+
+  // Límite global de generaciones simultáneas. En instalaciones pequeñas (CPU)
+  // dos o más generaciones paralelas saturan Ollama y la máquina; por defecto
+  // se permiten 2 a la vez y el resto recibe 429 con mensaje claro.
+  maxConcurrentGenerations: int(process.env.MAX_CONCURRENT_GENERATIONS, 2, 1, 10),
 
   appName: process.env.APP_NAME ?? 'IA Local',
 

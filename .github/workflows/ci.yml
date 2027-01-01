@@ -56,6 +56,16 @@ jobs:
       - name: Dependencias vulnerables (npm audit)
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Vulnerabilidades en el sistema de archivos (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+          ignore-unfixed: true
+          skip-dirs: node_modules,dist,deploy/offline/bundle,.playwright-mcp,data,certs
+
       - name: Secretos en el historial (gitleaks)
         run: |
           curl -sSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz

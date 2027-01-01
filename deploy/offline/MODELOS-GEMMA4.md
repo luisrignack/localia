@@ -1,8 +1,8 @@
-# Modelos Gemma 4 y Minico M2 para IA Local
+# Modelos Gemma 4, Minico M2 y Qwen2.5 Coder para IA Local
 
 Este documento lista las URL oficiales de descarga de los modelos Gemma 4 y
-cómo importar Minico M2. Prioridad del proyecto: modelos Gemma 4 `*-it-qat`
-(QAT, mejor calidad en 4-bit).
+cómo importar Minico M2 y Qwen2.5 Coder. Prioridad del proyecto: modelos Gemma 4
+`*-it-qat` (QAT, mejor calidad en 4-bit).
 
 ## Prioridad: modelos usados por este proyecto (`-it-qat`)
 
@@ -39,10 +39,25 @@ PARAMETER repeat_penalty 1.0
 EOF
 ```
 
-El paquete offline lo incluye y `MODEL_PATTERN=^(gemma4|minico-m2)` lo habilita
-junto a Gemma 4. El modelo por defecto de los usuarios comunes sigue siendo
+El paquete offline lo incluye y
+`MODEL_PATTERN=^(gemma4|minico-m2|qwen2\.5-coder)` lo habilita junto a Gemma 4
+y Qwen2.5 Coder. El modelo por defecto de los usuarios comunes sigue siendo
 `gemma4:e2b-it-qat`; el administrador puede fijar otro desde **Usuarios y
 configuración** o con `DEFAULT_USER_MODEL`.
+
+### Qwen2.5 Coder 3B Instruct Q5_0
+
+`qwen2.5-coder:3b-instruct-q5_0` (2,3 GB) es un modelo de 3,4B en Q5_0 (familia
+`qwen2`) especializado en código, con herramientas (`tools`), sin visión ni
+razonamiento visible. Se importa desde `qwen2.5-coder-3b-instruct-q5_0.0.gguf`:
+
+```bash
+ollama create qwen2.5-coder:3b-instruct-q5_0 -f - <<'EOF'
+FROM /ruta/qwen2.5-coder-3b-instruct-q5_0.0.gguf
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.8
+EOF
+```
 
 ## Dónde más descargar los modelos `-it-qat`
 
@@ -156,13 +171,14 @@ Nota: Unsloth solo recomienda una cuantización QAT por modelo (`UD-Q4_K_XL`).
 
 ## Regla para el paquete de despliegue
 
-En el paquete para la PC remota se copian los modelos Gemma 4 y Minico M2.
-El script `scripts/prepare-bundle.sh` ya exporta por defecto:
+En el paquete para la PC remota se copian los modelos Gemma 4, Minico M2 y
+Qwen2.5 Coder. El script `scripts/prepare-bundle.sh` ya exporta por defecto:
 
 - `gemma4:e4b-it-qat`
 - `gemma4:e2b-it-qat`
 - `gemma4:12b-it-qat`
 - `minico-m2:1.7b-q8_0`
+- `qwen2.5-coder:3b-instruct-q5_0`
 
 Para exportar otros modelos Gemma 4, usa `--model`:
 

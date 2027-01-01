@@ -79,7 +79,10 @@ server {
         # el POST de login falla con 403 "Origen no permitido".
         proxy_set_header Host              $http_host;
         proxy_set_header X-Real-IP         $remote_addr;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        # Solo se confía en la IP del cliente que llega a Nginx. No se reenvía
+        # la X-Forwarded-For del navegador: así un cliente no puede suplantar su
+        # IP para saltarse el bloqueo de login o el alta inicial.
+        proxy_set_header X-Forwarded-For   $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Forwarded-Host  $http_host;
         proxy_set_header Connection        "";

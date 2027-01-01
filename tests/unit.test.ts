@@ -34,9 +34,10 @@ after(() => {
   rmSync(dataDir, { recursive: true, force: true });
 });
 
-test('MODEL_PATTERN por defecto permite Gemma 4 y Minico M2', () => {
+test('MODEL_PATTERN por defecto permite Gemma 4, Minico M2 y Qwen2.5 Coder', () => {
   assert.equal(isAllowedModel('gemma4:e2b-it-qat'), true);
   assert.equal(isAllowedModel('minico-m2:1.7b-q8_0'), true);
+  assert.equal(isAllowedModel('qwen2.5-coder:3b-instruct-q5_0'), true);
   assert.equal(isAllowedModel('otro-modelo:latest'), false);
 });
 

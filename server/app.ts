@@ -7,6 +7,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { config } from './config.ts';
+import ipaddr from 'ipaddr.js';
 import { requestSerializer } from './logging.ts';
 import { securityPlugin } from './security.ts';
 import { HttpError } from './errors.ts';
@@ -19,6 +20,24 @@ import documentRoutes from './routes/documents.ts';
 import attachmentRoutes from './routes/attachments.ts';
 import platformRoutes from './routes/platform.ts';
 import openaiRoutes from './routes/openai.ts';
+
+const TRUSTED_PROXY_RANGES = new Set(['private', 'loopback', 'linkLocal', 'uniqueLocal']);
+
+export function isTrustedProxyAddress(address: string): boolean {
+  try {
+    const ip = ipaddr.parse(address.replace(/^::ffff:/, ''));
+    // Solo se confía en loopback, rangos privados, enlace local o únicos
+    // locales (RFC1918/RFC4193). No se confía en rangos reservados,
+    // documentación, benchmarking ni CGNAT.
+    return TRUSTED_PROXY_RANGES.has(ip.range());
+  } catch {
+    return false;
+  }
+}
+
+export function trustProxyHop(address: string, hop: number): boolean {
+  return hop < config.trustProxy && isTrustedProxyAddress(address);
+}
 
 export async function buildApp(): Promise<FastifyInstance> {
   let https: { cert: Buffer; key: Buffer } | undefined;
@@ -39,7 +58,11 @@ export async function buildApp(): Promise<FastifyInstance> {
       serializers: { req: requestSerializer },
     },
     bodyLimit: config.maxBodyBytes,
-    trustProxy: config.trustProxy,
+    // Confía como máximo en TRUST_PROXY saltos, y solo si cada salto viene de
+    // una dirección privada/loopback (el contenedor de Nginx o localhost).
+    // Así un cliente externo no puede inyectar X-Forwarded-For para suplantar
+    // su IP.
+    trustProxy: config.trustProxy > 0 ? trustProxyHop : false,
     requestTimeout: 0,
     connectionTimeout: 0,
     keepAliveTimeout: 72_000,

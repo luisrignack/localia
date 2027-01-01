@@ -29,12 +29,13 @@ NGINX_IMAGE="${NGINX_IMAGE:-nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d
 OLLAMA_IMAGE="${OLLAMA_IMAGE:-ollama/ollama:0.40.24}"
 MODELS_VOLUME="${MODELS_VOLUME:-}"
 MINICO_GGUF="${MINICO_GGUF:-}"
+QWEN_GGUF="${QWEN_GGUF:-}"
 HTTP_PORT="${HTTP_PORT:-80}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 FORCE=0
 KEEP_MODELS=0
 IPS=()
-DEFAULT_MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat gemma4:12b-it-qat minico-m2:1.7b-q8_0)
+DEFAULT_MODELS=(gemma4:e4b-it-qat gemma4:e2b-it-qat gemma4:12b-it-qat minico-m2:1.7b-q8_0 qwen2.5-coder:3b-instruct-q5_0)
 MODELS=("${DEFAULT_MODELS[@]}")
 
 usage() {
@@ -45,9 +46,10 @@ Opciones:
   --domain NOMBRE    Nombre DNS del certificado y de Nginx (defecto: localia.lan)
   --ip IP            IP adicional del certificado (repetible)
   --version X.Y.Z    Etiqueta de la imagen de la app (defecto: package.json)
-  --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto gemma4 e4b/e2b/12b y minico-m2)
+  --model NOMBRE     Modelo de Ollama a exportar (repetible; por defecto gemma4 e4b/e2b/12b, minico-m2 y qwen2.5-coder)
   --models-volume V  Reutiliza un volumen Docker de Ollama ya descargado
   --minico-gguf RUTA GGUF de Minico M2 para importarlo en un volumen temporal
+  --qwen-gguf RUTA   GGUF de Qwen2.5 Coder 3B Q5_0 para importarlo en un volumen temporal
   --keep-models      Reutiliza $OUT/ollama-models.tar si ya existe (no vuelve a exportar)
   --http-port N      Puerto HTTP publicado en la VM (defecto: 80)
   --https-port N     Puerto HTTPS publicado en la VM (defecto: 443; usa 8443 si está ocupado)
@@ -56,7 +58,7 @@ Opciones:
   -h, --help         Muestra esta ayuda
 
 Variables equivalentes: VERSION, DOMAIN, OUT, NGINX_IMAGE, OLLAMA_IMAGE,
-MODELS_VOLUME, MINICO_GGUF, HTTP_PORT, HTTPS_PORT.
+MODELS_VOLUME, MINICO_GGUF, QWEN_GGUF, HTTP_PORT, HTTPS_PORT.
 EOF
 }
 
@@ -68,6 +70,7 @@ while [[ $# -gt 0 ]]; do
     --model) if [[ "${MODELS[*]}" == "${DEFAULT_MODELS[*]}" ]]; then MODELS=(); fi; MODELS+=("$2"); shift 2 ;;
     --models-volume) MODELS_VOLUME="$2"; shift 2 ;;
     --minico-gguf) MINICO_GGUF="$2"; shift 2 ;;
+    --qwen-gguf) QWEN_GGUF="$2"; shift 2 ;;
     --keep-models) KEEP_MODELS=1; shift ;;
     --http-port) HTTP_PORT="$2"; shift 2 ;;
     --https-port) HTTPS_PORT="$2"; shift 2 ;;
@@ -114,13 +117,34 @@ if [[ -z "$MINICO_GGUF" ]]; then
   done
 fi
 
+# Qwen2.5 Coder 3B Q5_0 también se importa desde un GGUF local (no está en el
+# catálogo de Ollama con esta etiqueta). Si no se indica ruta, se busca junto
+# al repositorio.
+if [[ -z "$QWEN_GGUF" ]]; then
+  for candidate in \
+    "$ROOT/../qwen2.5-coder-3b-instruct-q5_0.0.gguf" \
+    "$ROOT/qwen2.5-coder-3b-instruct-q5_0.0.gguf"; do
+    if [[ -f "$candidate" ]]; then
+      QWEN_GGUF="$candidate"
+      break
+    fi
+  done
+fi
+
 uses_minico=0
+uses_qwen=0
 for model in "${MODELS[@]}"; do
   [[ "$model" == "minico-m2:1.7b-q8_0" ]] && uses_minico=1
+  [[ "$model" == "qwen2.5-coder:3b-instruct-q5_0" ]] && uses_qwen=1
 done
 if [[ "$uses_minico" -eq 1 && "$KEEP_MODELS" -ne 1 && -z "$MODELS_VOLUME" ]]; then
   if [[ -z "$MINICO_GGUF" || ! -f "$MINICO_GGUF" ]]; then
     die "minico-m2:1.7b-q8_0 no está en el catálogo de Ollama. Usa --models-volume rag_ollama_data, --keep-models o --minico-gguf /ruta/Minico-M2-1.7B-Q8_0.gguf"
+  fi
+fi
+if [[ "$uses_qwen" -eq 1 && "$KEEP_MODELS" -ne 1 && -z "$MODELS_VOLUME" ]]; then
+  if [[ -z "$QWEN_GGUF" || ! -f "$QWEN_GGUF" ]]; then
+    die "qwen2.5-coder:3b-instruct-q5_0 no está en el catálogo de Ollama. Usa --models-volume rag_ollama_data, --keep-models o --qwen-gguf /ruta/qwen2.5-coder-3b-instruct-q5_0.0.gguf"
   fi
 fi
 
@@ -134,12 +158,12 @@ chmod 755 "$OUT/certs"
 # Sin reutilizar modelos hay que tener a la vez el volumen temporal de Ollama
 # (~19,3 GB) y el tar final (~19,3 GB), más imágenes y build. Con
 # --keep-models solo se reescriben imágenes, datos y configuración.
-NEED_GB=45
+NEED_GB=50
 [[ "$KEEP_MODELS" -eq 1 ]] && NEED_GB=5
 AVAIL_KB=$(df -Pk "$OUT" | awk 'NR==2 {print $4}')
 if [[ -n "$AVAIL_KB" && "$AVAIL_KB" -lt $((NEED_GB * 1024 * 1024)) ]]; then
   echo "Aviso: quedan $((AVAIL_KB / 1024 / 1024)) GB libres en $OUT;"
-  echo "        se recomiendan unos $NEED_GB GB (paquete final ~20,5 GB)."
+  echo "        se recomiendan unos $NEED_GB GB (paquete final ~22,8 GB)."
 fi
 
 echo
@@ -219,6 +243,16 @@ PARAMETER temperature 0.6
 PARAMETER top_p 0.95
 PARAMETER min_p 0.05
 PARAMETER repeat_penalty 1.0
+EOF
+      elif [[ "$model" == "qwen2.5-coder:3b-instruct-q5_0" ]]; then
+        echo "    Importando $model desde $QWEN_GGUF..."
+        docker run --rm -i \
+          -v "$EXPORT_VOLUME:/root/.ollama" \
+          -v "$QWEN_GGUF:/tmp/qwen.gguf:ro" \
+          "$OLLAMA_IMAGE" create "$model" -f - <<'EOF'
+FROM /tmp/qwen.gguf
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.8
 EOF
       else
         echo "    Descargando $model..."
